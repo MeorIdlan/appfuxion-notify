@@ -13,6 +13,8 @@
 
 # Agent scratch for in-flight plans
 .superpowers/
+.scratchpad/
+.worktrees/
 
 # OS
 .DS_Store
