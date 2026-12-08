@@ -48,6 +48,10 @@ class FakeRepository extends CampaignRepository {
   findDetails(): Promise<null> {
     return Promise.resolve(null);
   }
+
+  requeueFailures(): Promise<null> {
+    return Promise.resolve(null);
+  }
 }
 
 function command(

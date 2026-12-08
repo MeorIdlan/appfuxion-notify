@@ -727,3 +727,166 @@ describe('GET /campaigns/{id}', () => {
       .expect(400);
   });
 });
+
+describe('CampaignRepository.requeueFailures', () => {
+  async function seedMixedCampaign(tenantId: TenantId, campaignStatus: 'FAILED' | 'COMPLETED') {
+    const campaign = Campaign.create({
+      tenantId,
+      name: 'Retry me',
+      channel: 'EMAIL',
+      template: 'Hello',
+    });
+
+    await repository.create(campaign);
+    await repository.appendBatch(campaign, [row('r1'), row('r2'), row('r3'), row('r4')]);
+    campaign.recordAccepted(4);
+    await repository.finish(campaign);
+
+    const jobs = await prisma.notificationJob.findMany({
+      where: { campaignId: campaign.id },
+      orderBy: { idempotencyKey: 'asc' },
+    });
+    const statuses = ['SENT', 'FAILED', 'FAILED', 'SKIPPED'] as const;
+    const retries = [0, 5, 2, 0];
+
+    for (const [index, job] of jobs.entries()) {
+      await prisma.notificationJob.update({
+        where: { id: job.id },
+        data: {
+          status: statuses[index] ?? 'PENDING',
+          retryCount: retries[index] ?? 0,
+          scheduledAt: new Date('2026-01-01T00:00:00.000Z'),
+        },
+      });
+    }
+
+    await prisma.campaign.update({
+      where: { id: campaign.id },
+      data: { status: campaignStatus },
+    });
+
+    return campaign;
+  }
+
+  it('puts the failed jobs back in the queue with a fresh retry budget', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = await seedMixedCampaign(tenantId, 'FAILED');
+    const before = await prisma.notificationJob.findMany({
+      where: { campaignId: campaign.id },
+      orderBy: { idempotencyKey: 'asc' },
+    });
+
+    const outcome = await repository.requeueFailures(tenantId, campaign.id, new Date());
+
+    const after = await prisma.notificationJob.findMany({
+      where: { campaignId: campaign.id },
+      orderBy: { idempotencyKey: 'asc' },
+    });
+    const stored = await prisma.campaign.findUniqueOrThrow({ where: { id: campaign.id } });
+
+    expect(outcome).toEqual({ requeued: 2, status: 'RUNNING' });
+    expect(stored.status).toBe('RUNNING');
+    expect(after.map((job) => job.status)).toEqual(['SENT', 'PENDING', 'PENDING', 'SKIPPED']);
+    expect(after.map((job) => job.retryCount)).toEqual([0, 0, 0, 0]);
+    expect(after.map((job) => job.idempotencyKey)).toEqual(before.map((job) => job.idempotencyKey));
+    expect(after[1]?.scheduledAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it('reports nothing requeued and leaves the status alone when no job failed', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = Campaign.create({
+      tenantId,
+      name: 'All good',
+      channel: 'EMAIL',
+      template: 'Hello',
+    });
+    await repository.create(campaign);
+    await repository.appendBatch(campaign, [row('r1')]);
+    campaign.complete();
+    await repository.finish(campaign);
+
+    const outcome = await repository.requeueFailures(tenantId, campaign.id, new Date());
+
+    expect(outcome).toEqual({ requeued: 0, status: 'COMPLETED' });
+  });
+
+  it("does not touch another tenant's campaign", async () => {
+    const acme = await seedTenant('acme');
+    const northwind = await seedTenant('northwind');
+    const campaign = await seedMixedCampaign(acme, 'FAILED');
+
+    expect(await repository.requeueFailures(northwind, campaign.id, new Date())).toBeNull();
+    expect(
+      await prisma.notificationJob.count({ where: { campaignId: campaign.id, status: 'FAILED' } }),
+    ).toBe(2);
+  });
+});
+
+describe('POST /campaigns/{id}/retry-failures', () => {
+  let app: INestApplication<App>;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  async function seedFailedCampaign(tenantId: TenantId) {
+    const campaign = Campaign.create({
+      tenantId,
+      name: 'Retry me',
+      channel: 'EMAIL',
+      template: 'Hello',
+    });
+    await repository.create(campaign);
+    await repository.appendBatch(campaign, [row('r1'), row('r2')]);
+    campaign.recordAccepted(2);
+    campaign.fail();
+    await repository.finish(campaign);
+    await prisma.notificationJob.updateMany({
+      where: { campaignId: campaign.id },
+      data: { status: 'FAILED' },
+    });
+
+    return campaign;
+  }
+
+  it('answers 202 with the requeued count and is safe to call twice', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = await seedFailedCampaign(tenantId);
+
+    const first = await request(app.getHttpServer())
+      .post(`/campaigns/${campaign.id}/retry-failures`)
+      .set('x-tenant-id', 'acme')
+      .expect(202);
+
+    expect(first.body).toEqual({ campaignId: campaign.id, requeued: 2, status: 'RUNNING' });
+
+    const second = await request(app.getHttpServer())
+      .post(`/campaigns/${campaign.id}/retry-failures`)
+      .set('x-tenant-id', 'acme')
+      .expect(202);
+
+    expect(second.body).toEqual({ campaignId: campaign.id, requeued: 0, status: 'RUNNING' });
+  });
+
+  it("answers 404 for another tenant's campaign and 400 for a malformed id", async () => {
+    const acme = await seedTenant('acme');
+    await seedTenant('northwind');
+    const campaign = await seedFailedCampaign(acme);
+
+    await request(app.getHttpServer())
+      .post(`/campaigns/${campaign.id}/retry-failures`)
+      .set('x-tenant-id', 'northwind')
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .post('/campaigns/not-a-uuid/retry-failures')
+      .set('x-tenant-id', 'acme')
+      .expect(400);
+  });
+});

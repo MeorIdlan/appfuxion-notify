@@ -21,6 +21,10 @@ import type { CampaignPage } from '../application/campaign-page.js';
 import { CreateCampaign } from '../application/create-campaign.js';
 import { GetCampaign } from '../application/get-campaign.js';
 import { ListCampaigns } from '../application/list-campaigns.js';
+import {
+  RetryCampaignFailuresService,
+  type RetryCampaignFailuresResult,
+} from '../application/retry-campaign-failures.js';
 import type { CampaignSnapshot } from '../domain/campaign.js';
 import { TenantId } from '../domain/tenant-id.js';
 import { CampaignExceptionFilter } from './campaign-exception.filter.js';
@@ -36,6 +40,7 @@ export class CampaignsController {
     private readonly createCampaign: CreateCampaign,
     private readonly listCampaigns: ListCampaigns,
     private readonly getCampaign: GetCampaign,
+    private readonly retryCampaignFailures: RetryCampaignFailuresService,
   ) {}
 
   /** One tenant's campaigns, filtered and paginated (FR-8). */
@@ -57,6 +62,22 @@ export class CampaignsController {
     }
 
     return details;
+  }
+
+  /** Re-enqueues this campaign's failed deliveries (FR-10). */
+  @Post(':id/retry-failures')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async retryFailures(
+    @Tenant() tenantId: TenantId,
+    @Param('id') id: string,
+  ): Promise<RetryCampaignFailuresResult> {
+    const result = await this.retryCampaignFailures.execute({ tenantId, campaignId: id });
+
+    if (result === null) {
+      throw new NotFoundException('campaign not found');
+    }
+
+    return result;
   }
 
   /**

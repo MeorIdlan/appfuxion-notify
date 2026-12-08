@@ -284,6 +284,25 @@ another tenant are the same `404`, so the endpoint cannot confirm an id it shoul
 
 A malformed id is a `400`; a well-formed id that is not this tenant's campaign is a `404`.
 
+### Retry failed deliveries
+
+`POST /campaigns/{id}/retry-failures` re-enqueues every `FAILED` job of one campaign and answers
+`202`. The jobs keep their idempotency keys — a retry is the same message, so it cannot be sent twice
+— and get a fresh retry budget (`retryCount` 0) and a `scheduled_at` of now. `SENT`, `SKIPPED` and
+`DISCARDED` jobs are untouched. A `FAILED` campaign moves back to `RUNNING` when at least one job was
+requeued, and keeps its status when there was nothing to retry.
+
+```bash
+curl -i -X POST http://localhost:3000/campaigns/5d0e…/retry-failures -H 'x-tenant-id: acme-airlines'
+```
+
+```json
+{ "campaignId": "5d0e…", "requeued": 14, "status": "RUNNING" }
+```
+
+Calling it twice is safe: the second call reports `requeued: 0`. A malformed id is a `400`; an id that
+is not this tenant's campaign is a `404`.
+
 ## Environment
 
 Copy `.env.example` to `.env` and adjust if needed. The API reads:

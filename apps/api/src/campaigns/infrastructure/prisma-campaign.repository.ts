@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
-import type { CampaignStatus, NotificationStatus } from '@appfuxion/shared';
+import {
+  canTransitionCampaign,
+  type CampaignStatus,
+  type NotificationStatus,
+} from '@appfuxion/shared';
 
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CampaignMeasurement } from '../application/campaign-metrics.js';
@@ -9,7 +13,11 @@ import type { Campaign, CampaignSnapshot } from '../domain/campaign.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
 import type { TenantId } from '../domain/tenant-id.js';
 import type { CampaignPageQuery, CampaignPageResult } from '../application/campaign-page.js';
-import { CampaignRepository, type BatchWriteResult } from '../application/ports.js';
+import {
+  CampaignRepository,
+  type BatchWriteResult,
+  type RequeueOutcome,
+} from '../application/ports.js';
 
 /**
  * Prisma adapter for the campaign store. Every statement is written with the campaign's
@@ -184,6 +192,41 @@ export class PrismaCampaignRepository extends CampaignRepository {
           count: Number(failure.count),
         })),
       };
+    });
+  }
+
+  /**
+   * Puts a campaign's failed jobs back in the queue (FR-10, FR-14). The idempotency key
+   * is untouched, so the same message cannot be sent twice; only the retry budget and the
+   * schedule are reset. The campaign resumes to RUNNING if the transition is legal.
+   */
+  async requeueFailures(
+    tenantId: TenantId,
+    campaignId: string,
+    now: Date,
+  ): Promise<RequeueOutcome | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const campaign = await tx.campaign.findFirst({
+        where: { id: campaignId, tenantId: tenantId.value },
+      });
+
+      if (campaign === null) {
+        return null;
+      }
+
+      const requeued = await tx.notificationJob.updateMany({
+        where: { campaignId, tenantId: tenantId.value, status: 'FAILED' },
+        data: { status: 'PENDING', retryCount: 0, scheduledAt: now },
+      });
+
+      let status = campaign.status;
+
+      if (requeued.count > 0 && canTransitionCampaign(status, 'RUNNING')) {
+        await tx.campaign.update({ where: { id: campaign.id }, data: { status: 'RUNNING' } });
+        status = 'RUNNING';
+      }
+
+      return { requeued: requeued.count, status };
     });
   }
 }

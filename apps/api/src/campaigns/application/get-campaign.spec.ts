@@ -44,6 +44,10 @@ class FakeRepository extends CampaignRepository {
   findDetails(): Promise<CampaignMeasurement | null> {
     return Promise.resolve(this.measurement);
   }
+
+  requeueFailures(): Promise<null> {
+    return Promise.resolve(null);
+  }
 }
 
 const measurement: CampaignMeasurement = {
