@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { CampaignName } from './campaign-name.js';
+import { CorrelationId } from './correlation-id.js';
 import { EmailAddress } from './email-address.js';
 import { DomainValidationError } from './errors.js';
 import { PhoneNumber } from './phone-number.js';
-import { RecipientRow } from './recipient-row.js';
 import { TenantId } from './tenant-id.js';
 
 const TENANT_ID = '6b17db32-f358-45c1-8a4f-0d5c3c5f0f11';
@@ -40,24 +39,6 @@ describe('TenantId', () => {
     expect(
       TenantId.create(TENANT_ID).equals(TenantId.create('00000000-0000-4000-8000-000000000000')),
     ).toBe(false);
-  });
-});
-
-describe('CampaignName', () => {
-  it('trims and keeps a normal name', () => {
-    expect(CampaignName.create('  Winter sale  ').value).toBe('Winter sale');
-  });
-
-  it('rejects an empty name', () => {
-    expect(rejection(() => CampaignName.create('   ')).reason).toMatch(/required/i);
-  });
-
-  it('rejects a name longer than 120 characters', () => {
-    expect(rejection(() => CampaignName.create('a'.repeat(121))).reason).toMatch(/120/);
-  });
-
-  it('rejects control characters', () => {
-    expect(rejection(() => CampaignName.create('Winter\u0000sale')).reason).toMatch(/control/i);
   });
 });
 
@@ -97,56 +78,26 @@ describe('PhoneNumber', () => {
   });
 });
 
-describe('RecipientRow', () => {
-  it('requires an email for an EMAIL campaign', () => {
-    const error = rejection(() =>
-      RecipientRow.create({ recipientId: 'r1', email: null, phone: '+60123456789' }, 'EMAIL'),
-    );
-
-    expect(error.field).toBe('email');
+describe('CorrelationId', () => {
+  it('keeps a caller-supplied id, trimmed', () => {
+    expect(CorrelationId.create('  req-42 ').value).toBe('req-42');
   });
 
-  it('requires a phone for an SMS campaign', () => {
-    const error = rejection(() =>
-      RecipientRow.create({ recipientId: 'r1', email: 'p@example.com', phone: null }, 'SMS'),
-    );
+  it('generates one when the caller has none', () => {
+    const generated = CorrelationId.generate();
 
-    expect(error.field).toBe('phone');
+    expect(generated.value).toMatch(/^[0-9a-f-]{36}$/);
+    expect(CorrelationId.generate().value).not.toBe(generated.value);
   });
 
-  it('accepts a recipient id alone for PUSH', () => {
-    const row = RecipientRow.create({ recipientId: 'r1', email: null, phone: null }, 'PUSH');
-
-    expect(row.recipientId).toBe('r1');
-    expect(row.email).toBeNull();
+  it('takes the caller value when there is one, otherwise generates', () => {
+    expect(CorrelationId.fromHeader('abc').value).toBe('abc');
+    expect(CorrelationId.fromHeader(undefined).value).not.toBe('abc');
+    expect(CorrelationId.fromHeader('   ').value).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it('normalises both contacts when present', () => {
-    const row = RecipientRow.create(
-      { recipientId: 'r1', email: 'P@Example.com', phone: '00 60 12 345 6789' },
-      'EMAIL',
-    );
-
-    expect(row.email?.value).toBe('p@example.com');
-    expect(row.phone?.value).toBe('+60123456789');
-  });
-
-  it('rejects a missing recipient id', () => {
-    expect(
-      rejection(() =>
-        RecipientRow.create({ recipientId: ' ', email: 'p@example.com', phone: null }, 'EMAIL'),
-      ).field,
-    ).toBe('recipientId');
-  });
-
-  it('rejects a recipient id longer than 128 characters', () => {
-    expect(
-      rejection(() =>
-        RecipientRow.create(
-          { recipientId: 'r'.repeat(129), email: 'p@example.com', phone: null },
-          'EMAIL',
-        ),
-      ).reason,
-    ).toMatch(/128/);
+  it('rejects an id that is too long or carries control characters', () => {
+    expect(rejection(() => CorrelationId.create('x'.repeat(129))).field).toBe('correlationId');
+    expect(rejection(() => CorrelationId.create('bad\nid')).field).toBe('correlationId');
   });
 });

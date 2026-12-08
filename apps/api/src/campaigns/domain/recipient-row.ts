@@ -1,8 +1,8 @@
 import type { Channel } from '@appfuxion/shared';
 
-import { EmailAddress } from './email-address.js';
-import { DomainValidationError } from './errors.js';
-import { PhoneNumber } from './phone-number.js';
+import { EmailAddress } from '../../shared/domain/email-address.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
+import { PhoneNumber } from '../../shared/domain/phone-number.js';
 
 const MAX_RECIPIENT_ID = 128;
 

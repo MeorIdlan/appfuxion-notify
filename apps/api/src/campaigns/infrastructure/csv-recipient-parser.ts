@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import type { Channel } from '@appfuxion/shared';
 import { parse } from 'csv-parse';
 
-import { DomainValidationError } from '../domain/errors.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
 import { RecipientRow, type RawRecipient } from '../domain/recipient-row.js';
 
 export const CSV_COLUMNS = ['recipientId', 'email', 'phone'] as const;

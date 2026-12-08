@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { Campaign } from './campaign.js';
-import { TenantId } from './tenant-id.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
 
 const tenantId = TenantId.create('6b17db32-f358-45c1-8a4f-0d5c3c5f0f11');
 
@@ -92,5 +92,84 @@ describe('Campaign', () => {
 
     created.fail();
     expect(created.currentStatus).toBe('FAILED');
+  });
+});
+
+describe('Campaign events', () => {
+  it('raises CampaignCreated once when the aggregate is created', () => {
+    const created = campaign();
+    const events = created.pullEvents();
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: 'CampaignCreated',
+      tenantId: tenantId.value,
+      aggregateId: created.id,
+      payload: { name: 'Winter sale', channel: 'EMAIL', scheduleTime: null },
+    });
+  });
+
+  it('drains its events, so none can be stored twice', () => {
+    const created = campaign();
+
+    expect(created.pullEvents()).toHaveLength(1);
+    expect(created.pullEvents()).toHaveLength(0);
+  });
+
+  it('raises CampaignIngestCompleted with the final count', () => {
+    const created = campaign();
+    created.pullEvents();
+    created.recordAccepted(12);
+
+    created.finishIngest(new Date('2026-12-09T10:00:00.000Z'));
+
+    expect(created.pullEvents()).toEqual([
+      expect.objectContaining({
+        type: 'CampaignIngestCompleted',
+        occurredAt: new Date('2026-12-09T10:00:00.000Z'),
+        payload: { totalRecipients: 12 },
+      }),
+    ]);
+  });
+
+  it('raises nothing when a retry request has nothing to retry', () => {
+    const created = campaign();
+    created.pullEvents();
+    created.fail();
+
+    created.requestRetry(0);
+
+    expect(created.pullEvents()).toHaveLength(0);
+    expect(created.currentStatus).toBe('FAILED');
+  });
+
+  it('resumes a failed campaign and raises CampaignRetriesRequested when it requeues', () => {
+    const created = campaign();
+    created.pullEvents();
+    created.fail();
+
+    created.requestRetry(4);
+
+    expect(created.currentStatus).toBe('RUNNING');
+    expect(created.pullEvents()).toEqual([
+      expect.objectContaining({ type: 'CampaignRetriesRequested', payload: { requeued: 4 } }),
+    ]);
+  });
+
+  it('leaves a running campaign running when it requeues', () => {
+    const created = campaign();
+    created.pullEvents();
+    created.recordAccepted(1);
+
+    created.requestRetry(1);
+
+    expect(created.currentStatus).toBe('SCHEDULED');
+    expect(created.pullEvents()).toHaveLength(1);
+  });
+
+  it('raises nothing when it is rehydrated from storage', () => {
+    const snapshot = campaign().toSnapshot();
+
+    expect(Campaign.rehydrate(snapshot).pullEvents()).toHaveLength(0);
   });
 });

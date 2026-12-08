@@ -26,7 +26,7 @@ import {
   type RetryCampaignFailuresResult,
 } from '../application/retry-campaign-failures.js';
 import type { CampaignSnapshot } from '../domain/campaign.js';
-import { TenantId } from '../domain/tenant-id.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
 import { CampaignExceptionFilter } from './campaign-exception.filter.js';
 import { readCampaignUpload } from './campaign-multipart.js';
 import { parseListCampaignsQuery } from './list-campaigns-query.js';

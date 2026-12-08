@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
-import { DomainValidationError } from '../domain/errors.js';
-import type { TenantId } from '../domain/tenant-id.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
+import type { TenantId } from '../../shared/domain/tenant-id.js';
 import { CampaignRepository, type RequeueOutcome } from './ports.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

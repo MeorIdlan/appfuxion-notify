@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CampaignPageResult } from './campaign-page.js';
 import { CampaignRepository, type BatchWriteResult, type RequeueOutcome } from './ports.js';
 import { RetryCampaignFailuresService } from './retry-campaign-failures.js';
-import { TenantId } from '../domain/tenant-id.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
 
 const tenantId = TenantId.create('6b17db32-f358-45c1-8a4f-0d5c3c5f0f11');
 const CAMPAIGN_ID = '0f3d0d1e-9a4a-4a6a-9a1a-1a2b3c4d5e6f';

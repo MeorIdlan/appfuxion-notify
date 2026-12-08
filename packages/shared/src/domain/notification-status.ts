@@ -14,13 +14,18 @@ export const NOTIFICATION_STATUSES = [
 
 export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
 
+/**
+ * Allowed notification transitions. FAILED can go back to PENDING because a manual
+ * re-enqueue and a planned retry both restore the job to the queue (FR-14), and to
+ * PROCESSING because a worker may claim a failed job directly.
+ */
 const NOTIFICATION_TRANSITIONS: Readonly<
   Record<NotificationStatus, readonly NotificationStatus[]>
 > = {
   PENDING: ['PROCESSING', 'SKIPPED', 'DELAYED', 'DISCARDED'],
   PROCESSING: ['SENT', 'FAILED', 'DELAYED'],
   SENT: [],
-  FAILED: ['PROCESSING'],
+  FAILED: ['PROCESSING', 'PENDING'],
   SKIPPED: [],
   DELAYED: ['PROCESSING', 'SKIPPED', 'DISCARDED'],
   DISCARDED: [],

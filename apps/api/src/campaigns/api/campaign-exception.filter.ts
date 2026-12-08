@@ -1,7 +1,7 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpStatus } from '@nestjs/common';
 import type { Response } from 'express';
 
-import { DomainValidationError } from '../domain/errors.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
 import { CsvValidationError } from '../infrastructure/csv-recipient-parser.js';
 
 interface ErrorBody {

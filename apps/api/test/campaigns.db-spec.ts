@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { Readable } from 'node:stream';
+
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -8,7 +10,7 @@ import type { App } from 'supertest/types.js';
 import { CreateCampaign } from '../src/campaigns/application/create-campaign.js';
 import { Campaign } from '../src/campaigns/domain/campaign.js';
 import { RecipientRow } from '../src/campaigns/domain/recipient-row.js';
-import { TenantId } from '../src/campaigns/domain/tenant-id.js';
+import { TenantId } from '../src/shared/domain/tenant-id.js';
 import { CsvRecipientParser } from '../src/campaigns/infrastructure/csv-recipient-parser.js';
 import { PrismaCampaignRepository } from '../src/campaigns/infrastructure/prisma-campaign.repository.js';
 import { AppModule } from '../src/app.module.js';
@@ -21,7 +23,7 @@ const CSV_HEADER = 'recipientId,email,phone';
 
 async function truncate(): Promise<void> {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE delivery_attempts, notification_jobs, recipients, campaigns, tenants CASCADE',
+    'TRUNCATE TABLE outbox_events, delivery_attempts, notification_jobs, recipients, campaigns, tenants CASCADE',
   );
 }
 
@@ -888,5 +890,108 @@ describe('POST /campaigns/{id}/retry-failures', () => {
       .post('/campaigns/not-a-uuid/retry-failures')
       .set('x-tenant-id', 'acme')
       .expect(400);
+  });
+});
+
+describe('transactional outbox', () => {
+  it('writes CampaignCreated in the same transaction as the campaign row', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = emailCampaign(tenantId);
+
+    await repository.create(campaign);
+
+    const events = await prisma.outboxEvent.findMany({ where: { aggregateId: campaign.id } });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: 'CampaignCreated',
+      tenantId: tenantId.value,
+      status: 'PENDING',
+      payload: { name: 'Winter sale', channel: 'EMAIL', scheduleTime: null },
+    });
+  });
+
+  it('writes CampaignIngestCompleted when the counters are final', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = emailCampaign(tenantId);
+    await repository.create(campaign);
+    campaign.recordAccepted(3);
+    campaign.finishIngest(new Date('2026-12-09T10:00:00.000Z'));
+
+    await repository.finish(campaign);
+
+    const events = await prisma.outboxEvent.findMany({
+      where: { aggregateId: campaign.id },
+      orderBy: { occurredAt: 'asc' },
+    });
+
+    expect(events.map((event) => event.type)).toEqual([
+      'CampaignCreated',
+      'CampaignIngestCompleted',
+    ]);
+    expect(events[1]?.payload).toEqual({ totalRecipients: 3 });
+  });
+
+  it('writes CampaignRetriesRequested only when something was requeued', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = emailCampaign(tenantId);
+    await repository.create(campaign);
+    await repository.appendBatch(campaign, [row('r1')]);
+    campaign.fail();
+    await repository.finish(campaign);
+    await prisma.notificationJob.updateMany({
+      where: { campaignId: campaign.id },
+      data: { status: 'FAILED' },
+    });
+
+    await repository.requeueFailures(tenantId, campaign.id, new Date());
+    await repository.requeueFailures(tenantId, campaign.id, new Date());
+
+    const events = await prisma.outboxEvent.findMany({
+      where: { aggregateId: campaign.id, type: 'CampaignRetriesRequested' },
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.payload).toEqual({ requeued: 1 });
+  });
+
+  it('writes no event when the transaction rolls back', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = emailCampaign(tenantId);
+    await repository.create(campaign);
+
+    const duplicate = Campaign.rehydrate(campaign.toSnapshot());
+
+    await expect(repository.create(duplicate)).rejects.toThrow();
+    expect(await prisma.outboxEvent.count({ where: { aggregateId: campaign.id } })).toBe(1);
+  });
+
+  it('carries the same id and type into the ledger from a full ingest', async () => {
+    const tenantId = await seedTenant('acme');
+    const source = Readable.from([
+      `${CSV_HEADER}\nr1,person1@example.com,\nr2,person2@example.com,\n`,
+    ]);
+    const useCase = new CreateCampaign(
+      new PrismaCampaignRepository(prisma),
+      new CsvRecipientParser(),
+    );
+
+    const snapshot = await useCase.execute({
+      tenantId,
+      metadata: { name: 'Ledger', channel: 'EMAIL', template: 'Hello' },
+      csv: source,
+      correlationId: 'outbox-test',
+    });
+
+    const events = await prisma.outboxEvent.findMany({
+      where: { aggregateId: snapshot.id },
+      orderBy: { occurredAt: 'asc' },
+    });
+
+    expect(events.map((event) => event.type)).toEqual([
+      'CampaignCreated',
+      'CampaignIngestCompleted',
+    ]);
+    expect(events[1]?.payload).toEqual({ totalRecipients: 2 });
   });
 });

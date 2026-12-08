@@ -95,6 +95,10 @@ describe('notification status', () => {
     expect(isRetryableNotificationStatus('SENT')).toBe(false);
   });
 
+  it('requeues a failed notification for a manual or planned retry', () => {
+    expect(canTransitionNotification('FAILED', 'PENDING')).toBe(true);
+  });
+
   it('treats sent, skipped and discarded as final', () => {
     expect(isTerminalNotificationStatus('SENT')).toBe(true);
     expect(isTerminalNotificationStatus('SKIPPED')).toBe(true);

@@ -2,8 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { logEvent } from '../../observability/structured-log.js';
 import { Campaign, type CampaignSnapshot } from '../domain/campaign.js';
-import { DomainValidationError } from '../domain/errors.js';
-import type { TenantId } from '../domain/tenant-id.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
+import type { TenantId } from '../../shared/domain/tenant-id.js';
 import { CsvRecipientParser, CsvValidationError } from '../infrastructure/csv-recipient-parser.js';
 import { CampaignRepository } from './ports.js';
 
@@ -62,6 +62,7 @@ export class CreateCampaign {
         throw new CsvValidationError(1, 'file', 'must contain at least one recipient');
       }
 
+      campaign.finishIngest();
       await this.campaigns.finish(campaign);
 
       logEvent(this.logger, 'campaign.ingest.completed', {

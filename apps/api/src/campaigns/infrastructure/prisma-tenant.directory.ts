@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../../database/prisma.service.js';
 import { TenantDirectory } from '../application/ports.js';
-import { TenantId } from '../domain/tenant-id.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 

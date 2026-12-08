@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { Campaign } from '../domain/campaign.js';
-import { TenantId } from '../domain/tenant-id.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
 import type { CampaignPageQuery, CampaignPageResult } from './campaign-page.js';
 import { ListCampaigns } from './list-campaigns.js';
 import { CampaignRepository, type BatchWriteResult } from './ports.js';

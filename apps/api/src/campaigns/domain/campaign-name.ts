@@ -1,4 +1,4 @@
-import { DomainValidationError } from './errors.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
 
 const MAX_LENGTH = 120;
 // eslint-disable-next-line no-control-regex

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DomainValidationError } from '../domain/errors.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
 import { parseListCampaignsQuery } from './list-campaigns-query.js';
 
 describe('parseListCampaignsQuery', () => {

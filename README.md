@@ -42,6 +42,20 @@ design            tokens.json + the generator that produces tokens.css and theme
 docs              PRD, system design and the engineering playbook
 ```
 
+### Bounded contexts
+
+The API is a modular monolith with two bounded contexts and a shared kernel:
+
+```
+apps/api/src/shared      TenantId, EmailAddress, PhoneNumber, CorrelationId, the event envelope
+apps/api/src/campaigns   Campaign Management: the Campaign aggregate, ingest, list, detail, retries
+apps/api/src/delivery    Notification Delivery: the Notification aggregate, transitions, retry policy
+```
+
+Contexts never import each other; they communicate through domain events written to
+`outbox_events` in the same transaction as the state change. [`docs/domain-model.md`](docs/domain-model.md)
+has the aggregates, value objects, event catalogue and the outbox mechanics.
+
 ## Getting started
 
 ```bash

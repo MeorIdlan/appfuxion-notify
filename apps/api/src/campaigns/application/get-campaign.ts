@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
-import { DomainValidationError } from '../domain/errors.js';
-import { TenantId } from '../domain/tenant-id.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
 import {
   summariseMetrics,
   type CampaignDetails,

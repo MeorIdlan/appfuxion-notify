@@ -3,8 +3,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isChannel, type Channel, type CampaignStatus } from '@appfuxion/shared';
 
 import { CampaignName } from './campaign-name.js';
-import { DomainValidationError } from './errors.js';
-import type { TenantId } from './tenant-id.js';
+import { domainEvent, type DomainEvent } from '../../shared/domain/domain-event.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
 
 const MAX_TEMPLATE_LENGTH = 2000;
 
@@ -33,10 +34,13 @@ export interface CreateCampaignInput {
 }
 
 /**
- * The campaign aggregate (FR-20). It owns its invariants, its counters and the
- * idempotency key its jobs carry, so no service below it re-derives any of them.
+ * The campaign aggregate (FR-20). It owns its invariants, its counters, the idempotency
+ * key its jobs carry and the events its state changes raise; a repository drains the
+ * events into the outbox in the same transaction that stores the change.
  */
 export class Campaign {
+  private readonly events: DomainEvent[] = [];
+
   private constructor(
     readonly id: string,
     readonly tenantId: TenantId,
@@ -67,7 +71,7 @@ export class Campaign {
       );
     }
 
-    return new Campaign(
+    const campaign = new Campaign(
       input.id ?? randomUUID(),
       input.tenantId,
       CampaignName.create(input.name),
@@ -78,6 +82,83 @@ export class Campaign {
       'SCHEDULED',
       { totalRecipients: 0, sentCount: 0, failedCount: 0 },
     );
+
+    campaign.events.push(
+      domainEvent({
+        type: 'CampaignCreated',
+        tenantId: campaign.tenantId.value,
+        aggregateId: campaign.id,
+        occurredAt: campaign.createdAt,
+        payload: {
+          name: campaign.name.value,
+          channel: campaign.channel,
+          scheduleTime: campaign.scheduleTime?.toISOString() ?? null,
+        },
+      }),
+    );
+
+    return campaign;
+  }
+
+  /** Restores an aggregate from storage without raising anything: loading is not a change. */
+  static rehydrate(snapshot: CampaignSnapshot): Campaign {
+    return new Campaign(
+      snapshot.id,
+      TenantId.create(snapshot.tenantId),
+      CampaignName.create(snapshot.name),
+      snapshot.channel,
+      snapshot.template,
+      snapshot.scheduleTime,
+      snapshot.createdAt,
+      snapshot.status,
+      {
+        totalRecipients: snapshot.totalRecipients,
+        sentCount: snapshot.sentCount,
+        failedCount: snapshot.failedCount,
+      },
+    );
+  }
+
+  /** Every recipient and job is stored; the counts are final and the feeder can start. */
+  finishIngest(occurredAt: Date = new Date()): void {
+    this.events.push(
+      domainEvent({
+        type: 'CampaignIngestCompleted',
+        tenantId: this.tenantId.value,
+        aggregateId: this.id,
+        occurredAt,
+        payload: { totalRecipients: this.counts.totalRecipients },
+      }),
+    );
+  }
+
+  /**
+   * A tenant asked to retry failed deliveries. Nothing to retry is not a change, so no
+   * event is raised and the status stays where it is.
+   */
+  requestRetry(requeued: number, occurredAt: Date = new Date()): void {
+    if (requeued <= 0) {
+      return;
+    }
+
+    if (this.status === 'FAILED') {
+      this.status = 'RUNNING';
+    }
+
+    this.events.push(
+      domainEvent({
+        type: 'CampaignRetriesRequested',
+        tenantId: this.tenantId.value,
+        aggregateId: this.id,
+        occurredAt,
+        payload: { requeued },
+      }),
+    );
+  }
+
+  /** Hands the raised events to the caller and clears them, so none can be stored twice. */
+  pullEvents(): DomainEvent[] {
+    return this.events.splice(0, this.events.length);
   }
 
   /**

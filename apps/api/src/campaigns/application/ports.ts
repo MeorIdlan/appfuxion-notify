@@ -1,6 +1,6 @@
 import type { Campaign } from '../domain/campaign.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
-import type { TenantId } from '../domain/tenant-id.js';
+import type { TenantId } from '../../shared/domain/tenant-id.js';
 import type { CampaignStatus } from '@appfuxion/shared';
 import type { CampaignMeasurement } from './campaign-metrics.js';
 import type { CampaignPageQuery, CampaignPageResult } from './campaign-page.js';

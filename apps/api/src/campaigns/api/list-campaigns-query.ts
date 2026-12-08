@@ -5,7 +5,7 @@ import {
   MAX_PAGE_SIZE,
   type CampaignPageQuery,
 } from '../application/campaign-page.js';
-import { DomainValidationError } from '../domain/errors.js';
+import { DomainValidationError } from '../../shared/domain/errors.js';
 
 export type ListCampaignsQuery = Omit<CampaignPageQuery, 'tenantId'>;
 

@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 
 import type { Campaign } from '../domain/campaign.js';
-import { TenantId } from '../domain/tenant-id.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
 import { CsvRecipientParser } from '../infrastructure/csv-recipient-parser.js';
 import { CreateCampaign, type CreateCampaignCommand } from './create-campaign.js';
 import type { CampaignPageResult } from './campaign-page.js';

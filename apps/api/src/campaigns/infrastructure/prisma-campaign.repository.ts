@@ -1,23 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
-import {
-  canTransitionCampaign,
-  type CampaignStatus,
-  type NotificationStatus,
-} from '@appfuxion/shared';
+import type { CampaignStatus, NotificationStatus } from '@appfuxion/shared';
 
 import { PrismaService } from '../../database/prisma.service.js';
 import type { CampaignMeasurement } from '../application/campaign-metrics.js';
-import type { Campaign, CampaignSnapshot } from '../domain/campaign.js';
+import { Campaign, type CampaignSnapshot } from '../domain/campaign.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
-import type { TenantId } from '../domain/tenant-id.js';
+import type { TenantId } from '../../shared/domain/tenant-id.js';
 import type { CampaignPageQuery, CampaignPageResult } from '../application/campaign-page.js';
 import {
   CampaignRepository,
   type BatchWriteResult,
   type RequeueOutcome,
 } from '../application/ports.js';
+import { appendEvents } from './outbox-writer.js';
 
 /**
  * Prisma adapter for the campaign store. Every statement is written with the campaign's
@@ -33,18 +30,24 @@ export class PrismaCampaignRepository extends CampaignRepository {
   async create(campaign: Campaign): Promise<void> {
     const snapshot = campaign.toSnapshot();
 
-    await this.prisma.campaign.create({
-      data: {
-        id: snapshot.id,
-        tenantId: snapshot.tenantId,
-        name: snapshot.name,
-        channel: snapshot.channel,
-        template: snapshot.template,
-        scheduleTime: snapshot.scheduleTime,
-        status: snapshot.status,
-        totalRecipients: 0,
-        createdAt: snapshot.createdAt,
-      },
+    // The row and its CampaignCreated event share one commit: a campaign the API reported
+    // as accepted always has its event, and a rolled-back campaign has none.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.campaign.create({
+        data: {
+          id: snapshot.id,
+          tenantId: snapshot.tenantId,
+          name: snapshot.name,
+          channel: snapshot.channel,
+          template: snapshot.template,
+          scheduleTime: snapshot.scheduleTime,
+          status: snapshot.status,
+          totalRecipients: 0,
+          createdAt: snapshot.createdAt,
+        },
+      });
+
+      await appendEvents(tx, campaign.pullEvents());
     });
   }
 
@@ -94,14 +97,18 @@ export class PrismaCampaignRepository extends CampaignRepository {
   async finish(campaign: Campaign): Promise<void> {
     const snapshot = campaign.toSnapshot();
 
-    await this.prisma.campaign.update({
-      where: { id: snapshot.id },
-      data: {
-        totalRecipients: snapshot.totalRecipients,
-        sentCount: snapshot.sentCount,
-        failedCount: snapshot.failedCount,
-        status: snapshot.status,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.campaign.update({
+        where: { id: snapshot.id },
+        data: {
+          totalRecipients: snapshot.totalRecipients,
+          sentCount: snapshot.sentCount,
+          failedCount: snapshot.failedCount,
+          status: snapshot.status,
+        },
+      });
+
+      await appendEvents(tx, campaign.pullEvents());
     });
   }
 
@@ -198,7 +205,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
   /**
    * Puts a campaign's failed jobs back in the queue (FR-10, FR-14). The idempotency key
    * is untouched, so the same message cannot be sent twice; only the retry budget and the
-   * schedule are reset. The campaign resumes to RUNNING if the transition is legal.
+   * schedule are reset. The aggregate decides the status change and raises the event.
    */
   async requeueFailures(
     tenantId: TenantId,
@@ -206,11 +213,11 @@ export class PrismaCampaignRepository extends CampaignRepository {
     now: Date,
   ): Promise<RequeueOutcome | null> {
     return this.prisma.$transaction(async (tx) => {
-      const campaign = await tx.campaign.findFirst({
+      const row = await tx.campaign.findFirst({
         where: { id: campaignId, tenantId: tenantId.value },
       });
 
-      if (campaign === null) {
+      if (row === null) {
         return null;
       }
 
@@ -219,14 +226,16 @@ export class PrismaCampaignRepository extends CampaignRepository {
         data: { status: 'PENDING', retryCount: 0, scheduledAt: now },
       });
 
-      let status = campaign.status;
+      const campaign = Campaign.rehydrate(toSnapshot(row));
+      campaign.requestRetry(requeued.count, now);
 
-      if (requeued.count > 0 && canTransitionCampaign(status, 'RUNNING')) {
-        await tx.campaign.update({ where: { id: campaign.id }, data: { status: 'RUNNING' } });
-        status = 'RUNNING';
-      }
+      await tx.campaign.update({
+        where: { id: campaign.id },
+        data: { status: campaign.currentStatus },
+      });
+      await appendEvents(tx, campaign.pullEvents());
 
-      return { requeued: requeued.count, status };
+      return { requeued: requeued.count, status: campaign.currentStatus };
     });
   }
 }
