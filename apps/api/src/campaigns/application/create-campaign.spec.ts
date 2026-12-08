@@ -44,6 +44,10 @@ class FakeRepository extends CampaignRepository {
   findPage(): Promise<CampaignPageResult> {
     return Promise.resolve({ items: [], total: 0 });
   }
+
+  findDetails(): Promise<null> {
+    return Promise.resolve(null);
+  }
 }
 
 function command(

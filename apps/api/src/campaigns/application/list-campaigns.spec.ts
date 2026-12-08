@@ -35,6 +35,10 @@ class FakeRepository extends CampaignRepository {
     this.lastQuery = query;
     return Promise.resolve(this.result);
   }
+
+  findDetails(): Promise<null> {
+    return Promise.resolve(null);
+  }
 }
 
 function snapshot(name: string) {

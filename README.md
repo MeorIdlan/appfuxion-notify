@@ -239,6 +239,51 @@ curl -s 'http://localhost:3000/campaigns?status=RUNNING&page=2&pageSize=25' \
 An unknown `status`/`channel`, a page below 1 or a malformed `order` is a `400`; an unknown tenant is
 a `404`.
 
+### Campaign detail and metrics
+
+`GET /campaigns/{id}` returns the campaign and the metrics the detail screen draws (FR-9, FR-5). The
+whole measurement is one database snapshot, and a campaign that does not exist and one that belongs to
+another tenant are the same `404`, so the endpoint cannot confirm an id it should not.
+
+```json
+{
+  "campaign": {
+    "id": "5d0e…",
+    "name": "Winter sale",
+    "status": "RUNNING",
+    "totalRecipients": 1840
+  },
+  "metrics": {
+    "deliveryRate": 0.6522,
+    "throughputPerMinute": 96,
+    "retryQueueSize": 14,
+    "statusCounts": {
+      "PENDING": 612,
+      "PROCESSING": 8,
+      "SENT": 1200,
+      "FAILED": 14,
+      "SKIPPED": 6,
+      "DELAYED": 0,
+      "DISCARDED": 0
+    },
+    "errorBreakdown": [
+      { "reason": "provider_timeout", "count": 9 },
+      { "reason": "invalid_number", "count": 5 }
+    ]
+  }
+}
+```
+
+| Field                 | Meaning                                                                   |
+| --------------------- | ------------------------------------------------------------------------- |
+| `deliveryRate`        | `SENT / totalRecipients`, 0 when the campaign has no recipients           |
+| `throughputPerMinute` | Successful delivery attempts in the last 60 seconds                       |
+| `retryQueueSize`      | `FAILED` jobs — what `retry-failures` will re-enqueue                     |
+| `statusCounts`        | Every notification status, zero-filled, so a chart never has holes        |
+| `errorBreakdown`      | Provider failure reasons from the attempt record, largest first, top five |
+
+A malformed id is a `400`; a well-formed id that is not this tenant's campaign is a `404`.
+
 ## Environment
 
 Copy `.env.example` to `.env` and adjust if needed. The API reads:

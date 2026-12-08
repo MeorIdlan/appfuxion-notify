@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -513,5 +515,215 @@ describe('GET /campaigns', () => {
   it('answers 404 for an unknown tenant and 400 without the header', async () => {
     await request(app.getHttpServer()).get('/campaigns').set('x-tenant-id', 'ghost').expect(404);
     await request(app.getHttpServer()).get('/campaigns').expect(400);
+  });
+});
+
+describe('CampaignRepository.findDetails', () => {
+  async function seedMeasuredCampaign(tenantId: TenantId, slug: string) {
+    const campaign = Campaign.create({
+      tenantId,
+      name: `${slug} measured`,
+      channel: 'EMAIL',
+      template: 'Hello',
+    });
+
+    await repository.create(campaign);
+    await repository.appendBatch(campaign, [
+      row(`${slug}-1`),
+      row(`${slug}-2`),
+      row(`${slug}-3`),
+      row(`${slug}-4`),
+    ]);
+    campaign.recordAccepted(4);
+    await repository.finish(campaign);
+
+    const jobs = await prisma.notificationJob.findMany({
+      where: { campaignId: campaign.id },
+      orderBy: { idempotencyKey: 'asc' },
+    });
+
+    const statuses = ['SENT', 'SENT', 'FAILED', 'PENDING'] as const;
+    for (const [index, job] of jobs.entries()) {
+      const status = statuses[index] ?? 'PENDING';
+      await prisma.notificationJob.update({ where: { id: job.id }, data: { status } });
+    }
+
+    const sentJob = jobs[0];
+    const failedJob = jobs[2];
+
+    if (sentJob) {
+      await prisma.deliveryAttempt.create({
+        data: {
+          tenantId: tenantId.value,
+          jobId: sentJob.id,
+          attempt: 1,
+          provider: 'email',
+          status: 'SUCCESS',
+          response: { delivered: true },
+        },
+      });
+    }
+
+    if (failedJob) {
+      await prisma.deliveryAttempt.createMany({
+        data: [
+          {
+            id: randomUUID(),
+            tenantId: tenantId.value,
+            jobId: failedJob.id,
+            attempt: 1,
+            provider: 'email',
+            status: 'FAILURE',
+            response: { reason: 'provider_timeout' },
+          },
+          {
+            id: randomUUID(),
+            tenantId: tenantId.value,
+            jobId: failedJob.id,
+            attempt: 2,
+            provider: 'email',
+            status: 'FAILURE',
+            response: { reason: 'invalid_number' },
+          },
+        ],
+      });
+    }
+
+    return campaign;
+  }
+
+  it('measures a campaign from its jobs and attempts', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = await seedMeasuredCampaign(tenantId, 'acme');
+
+    const measurement = await repository.findDetails(tenantId, campaign.id);
+
+    expect(measurement?.campaign.id).toBe(campaign.id);
+    expect(measurement?.statusCounts).toEqual({ SENT: 2, FAILED: 1, PENDING: 1 });
+    expect(measurement?.throughputPerMinute).toBe(1);
+    expect(measurement?.failures).toEqual(
+      expect.arrayContaining([
+        { reason: 'provider_timeout', count: 1 },
+        { reason: 'invalid_number', count: 1 },
+      ]),
+    );
+  });
+
+  it("does not return another tenant's campaign", async () => {
+    const acme = await seedTenant('acme');
+    const northwind = await seedTenant('northwind');
+    const campaign = await seedMeasuredCampaign(acme, 'acme');
+
+    expect(await repository.findDetails(northwind, campaign.id)).toBeNull();
+  });
+
+  it('returns null for an id that does not exist', async () => {
+    const tenantId = await seedTenant('acme');
+
+    expect(await repository.findDetails(tenantId, randomUUID())).toBeNull();
+  });
+
+  it('measures a campaign that has no jobs yet as zeroes', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = Campaign.create({
+      tenantId,
+      name: 'Empty',
+      channel: 'EMAIL',
+      template: 'Hello',
+    });
+    await repository.create(campaign);
+
+    const measurement = await repository.findDetails(tenantId, campaign.id);
+
+    expect(measurement?.statusCounts).toEqual({});
+    expect(measurement?.throughputPerMinute).toBe(0);
+    expect(measurement?.failures).toEqual([]);
+  });
+});
+
+describe('GET /campaigns/{id}', () => {
+  let app: INestApplication<App>;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  async function seedCampaign(tenantId: TenantId, name: string) {
+    const campaign = Campaign.create({
+      tenantId,
+      name,
+      channel: 'EMAIL',
+      template: 'Hello',
+    });
+
+    await repository.create(campaign);
+    await repository.appendBatch(campaign, [row('r1'), row('r2')]);
+    campaign.recordAccepted(2);
+    await repository.finish(campaign);
+
+    return campaign;
+  }
+
+  it('returns the campaign and its metrics block', async () => {
+    const tenantId = await seedTenant('acme');
+    const campaign = await seedCampaign(tenantId, 'Detail');
+
+    const response = await request(app.getHttpServer())
+      .get(`/campaigns/${campaign.id}`)
+      .set('x-tenant-id', 'acme')
+      .expect(200);
+
+    const body = response.body as {
+      campaign: { id: string; name: string };
+      metrics: {
+        deliveryRate: number;
+        throughputPerMinute: number;
+        retryQueueSize: number;
+        statusCounts: Record<string, number>;
+        errorBreakdown: unknown[];
+      };
+    };
+
+    expect(body.campaign).toMatchObject({ id: campaign.id, name: 'Detail' });
+    expect(body.metrics).toMatchObject({
+      deliveryRate: 0,
+      throughputPerMinute: 0,
+      retryQueueSize: 0,
+      statusCounts: { PENDING: 2, SENT: 0 },
+      errorBreakdown: [],
+    });
+  });
+
+  it("answers 404 for another tenant's campaign without revealing it exists", async () => {
+    const acme = await seedTenant('acme');
+    await seedTenant('northwind');
+    const campaign = await seedCampaign(acme, 'Acme only');
+
+    const response = await request(app.getHttpServer())
+      .get(`/campaigns/${campaign.id}`)
+      .set('x-tenant-id', 'northwind')
+      .expect(404);
+
+    expect((response.body as { message: string }).message).toBe('campaign not found');
+  });
+
+  it('answers 404 for an unknown campaign and 400 for a malformed id', async () => {
+    await seedTenant('acme');
+
+    await request(app.getHttpServer())
+      .get(`/campaigns/${randomUUID()}`)
+      .set('x-tenant-id', 'acme')
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .get('/campaigns/not-a-uuid')
+      .set('x-tenant-id', 'acme')
+      .expect(400);
   });
 });

@@ -6,6 +6,8 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  NotFoundException,
+  Param,
   Post,
   Query,
   Req,
@@ -14,8 +16,10 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
+import type { CampaignDetails } from '../application/campaign-metrics.js';
 import type { CampaignPage } from '../application/campaign-page.js';
 import { CreateCampaign } from '../application/create-campaign.js';
+import { GetCampaign } from '../application/get-campaign.js';
 import { ListCampaigns } from '../application/list-campaigns.js';
 import type { CampaignSnapshot } from '../domain/campaign.js';
 import { TenantId } from '../domain/tenant-id.js';
@@ -31,6 +35,7 @@ export class CampaignsController {
   constructor(
     private readonly createCampaign: CreateCampaign,
     private readonly listCampaigns: ListCampaigns,
+    private readonly getCampaign: GetCampaign,
   ) {}
 
   /** One tenant's campaigns, filtered and paginated (FR-8). */
@@ -40,6 +45,18 @@ export class CampaignsController {
     @Query() query: Record<string, unknown>,
   ): Promise<CampaignPage> {
     return this.listCampaigns.execute({ tenantId, ...parseListCampaignsQuery(query) });
+  }
+
+  /** One campaign plus its operational metrics (FR-9). Another tenant's id is a 404. */
+  @Get(':id')
+  async detail(@Tenant() tenantId: TenantId, @Param('id') id: string): Promise<CampaignDetails> {
+    const details = await this.getCampaign.execute({ tenantId, campaignId: id });
+
+    if (details === null) {
+      throw new NotFoundException('campaign not found');
+    }
+
+    return details;
   }
 
   /**

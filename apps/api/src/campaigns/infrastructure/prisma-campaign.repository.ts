@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
-import type { CampaignStatus } from '@appfuxion/shared';
+import type { CampaignStatus, NotificationStatus } from '@appfuxion/shared';
 
 import { PrismaService } from '../../database/prisma.service.js';
+import type { CampaignMeasurement } from '../application/campaign-metrics.js';
 import type { Campaign, CampaignSnapshot } from '../domain/campaign.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
+import type { TenantId } from '../domain/tenant-id.js';
 import type { CampaignPageQuery, CampaignPageResult } from '../application/campaign-page.js';
 import { CampaignRepository, type BatchWriteResult } from '../application/ports.js';
 
@@ -123,6 +125,66 @@ export class PrismaCampaignRepository extends CampaignRepository {
     ]);
 
     return { items: rows.map(toSnapshot), total };
+  }
+
+  async findDetails(tenantId: TenantId, campaignId: string): Promise<CampaignMeasurement | null> {
+    const since = new Date(Date.now() - 60_000);
+
+    return this.prisma.$transaction(async (tx) => {
+      const campaign = await tx.campaign.findFirst({
+        where: { id: campaignId, tenantId: tenantId.value },
+      });
+
+      if (campaign === null) {
+        return null;
+      }
+
+      const grouped = await tx.notificationJob.groupBy({
+        by: ['status'],
+        where: { campaignId, tenantId: tenantId.value },
+        _count: { _all: true },
+      });
+
+      const statusCounts: Partial<Record<NotificationStatus, number>> = {};
+      for (const group of grouped) {
+        statusCounts[group.status] = group._count._all;
+      }
+
+      const throughputPerMinute = await tx.deliveryAttempt.count({
+        where: {
+          tenantId: tenantId.value,
+          status: 'SUCCESS',
+          createdAt: { gte: since },
+          job: { campaignId },
+        },
+      });
+
+      // Failure reasons live in the attempt's JSON response, which Prisma cannot group by.
+      const failures = await tx.$queryRaw<{ reason: string; count: bigint }[]>`
+        SELECT COALESCE(response->>'reason', response->>'error', 'unknown') AS reason,
+               COUNT(*) AS count
+        FROM delivery_attempts
+        WHERE "tenantId" = ${tenantId.value}::uuid
+          AND status = 'FAILURE'
+          AND "jobId" IN (
+            SELECT id FROM notification_jobs
+            WHERE "campaignId" = ${campaignId}::uuid AND "tenantId" = ${tenantId.value}::uuid
+          )
+        GROUP BY 1
+        ORDER BY count DESC
+        LIMIT 10
+      `;
+
+      return {
+        campaign: toSnapshot(campaign),
+        statusCounts,
+        throughputPerMinute,
+        failures: failures.map((failure) => ({
+          reason: failure.reason,
+          count: Number(failure.count),
+        })),
+      };
+    });
   }
 }
 
