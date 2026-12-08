@@ -1,0 +1,21 @@
+import { Module } from '@nestjs/common';
+
+import { CreateCampaign } from '../application/create-campaign.js';
+import { CampaignRepository, TenantDirectory } from '../application/ports.js';
+import { CampaignsController } from './campaigns.controller.js';
+import { TenantGuard } from './tenant-context.js';
+import { CsvRecipientParser } from '../infrastructure/csv-recipient-parser.js';
+import { PrismaCampaignRepository } from '../infrastructure/prisma-campaign.repository.js';
+import { PrismaTenantDirectory } from '../infrastructure/prisma-tenant.directory.js';
+
+@Module({
+  controllers: [CampaignsController],
+  providers: [
+    CreateCampaign,
+    CsvRecipientParser,
+    TenantGuard,
+    { provide: CampaignRepository, useClass: PrismaCampaignRepository },
+    { provide: TenantDirectory, useClass: PrismaTenantDirectory },
+  ],
+})
+export class CampaignsModule {}

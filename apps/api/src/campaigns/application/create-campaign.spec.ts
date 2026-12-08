@@ -1,0 +1,160 @@
+import { Readable } from 'node:stream';
+
+import { describe, expect, it } from 'vitest';
+
+import type { Campaign } from '../domain/campaign.js';
+import { TenantId } from '../domain/tenant-id.js';
+import { CsvRecipientParser } from '../infrastructure/csv-recipient-parser.js';
+import { CreateCampaign, type CreateCampaignCommand } from './create-campaign.js';
+import { CampaignRepository, type BatchWriteResult } from './ports.js';
+
+const tenantId = TenantId.create('6b17db32-f358-45c1-8a4f-0d5c3c5f0f11');
+
+class FakeRepository extends CampaignRepository {
+  readonly created: Campaign[] = [];
+  readonly batches: number[] = [];
+  finished: Campaign | null = null;
+  discarded: string[] = [];
+  failOnAppend: Error | null = null;
+
+  create(campaign: Campaign): Promise<void> {
+    this.created.push(campaign);
+    return Promise.resolve();
+  }
+
+  appendBatch(_campaign: Campaign, rows: { recipientId: string }[]): Promise<BatchWriteResult> {
+    if (this.failOnAppend) {
+      return Promise.reject(this.failOnAppend);
+    }
+    this.batches.push(rows.length);
+    return Promise.resolve({ recipients: rows.length, jobs: rows.length });
+  }
+
+  finish(campaign: Campaign): Promise<void> {
+    this.finished = campaign;
+    return Promise.resolve();
+  }
+
+  discard(campaignId: string): Promise<void> {
+    this.discarded.push(campaignId);
+    return Promise.resolve();
+  }
+}
+
+function command(
+  rows: string[],
+  overrides: Partial<CreateCampaignCommand> = {},
+): CreateCampaignCommand {
+  return {
+    tenantId,
+    metadata: { name: 'Winter sale', channel: 'EMAIL', template: 'Hello {{name}}' },
+    csv: Readable.from([['recipientId,email,phone', ...rows].join('\n')]),
+    correlationId: 'corr-1',
+    ...overrides,
+  };
+}
+
+function useCase(repository: FakeRepository) {
+  return new CreateCampaign(repository, new CsvRecipientParser());
+}
+
+describe('CreateCampaign', () => {
+  it('creates the campaign, writes every batch and finishes with the real counts', async () => {
+    const repository = new FakeRepository();
+    const rows = Array.from({ length: 5 }, (_, index) => `r${index},p${index}@example.com,`);
+
+    const snapshot = await useCase(repository).execute(command(rows));
+
+    expect(repository.created).toHaveLength(1);
+    expect(repository.batches).toEqual([5]);
+    expect(repository.finished?.id).toBe(snapshot.id);
+    expect(snapshot).toMatchObject({
+      tenantId: tenantId.value,
+      name: 'Winter sale',
+      channel: 'EMAIL',
+      status: 'SCHEDULED',
+      totalRecipients: 5,
+    });
+  });
+
+  it('counts only the recipients the store actually inserted', async () => {
+    const repository = new FakeRepository();
+    repository.appendBatch = () => Promise.resolve({ recipients: 2, jobs: 2 });
+
+    const snapshot = await useCase(repository).execute(
+      command(['r1,p1@example.com,', 'r2,p2@example.com,', 'r3,p3@example.com,']),
+    );
+
+    expect(snapshot.totalRecipients).toBe(2);
+  });
+
+  it('rejects a file with no recipient rows and leaves nothing behind', async () => {
+    const repository = new FakeRepository();
+    const csv = Readable.from(['recipientId,email,phone\n']);
+
+    await expect(useCase(repository).execute(command([], { csv }))).rejects.toThrow(
+      /at least one recipient/,
+    );
+    expect(repository.discarded).toEqual([repository.created[0]?.id]);
+    expect(repository.finished).toBeNull();
+  });
+
+  it('discards the campaign when a row is invalid', async () => {
+    const repository = new FakeRepository();
+
+    await expect(
+      useCase(repository).execute(command(['r1,p1@example.com,', 'r2,not-an-email,'])),
+    ).rejects.toThrow(/line 3/);
+    expect(repository.discarded).toHaveLength(1);
+  });
+
+  it('discards the campaign when the store fails mid-stream', async () => {
+    const repository = new FakeRepository();
+    repository.failOnAppend = new Error('connection reset');
+
+    await expect(useCase(repository).execute(command(['r1,p1@example.com,']))).rejects.toThrow(
+      'connection reset',
+    );
+    expect(repository.discarded).toHaveLength(1);
+  });
+
+  it('drops a past schedule time but keeps a future one', async () => {
+    const repository = new FakeRepository();
+    const past = await useCase(repository).execute(
+      command(['r1,p1@example.com,'], {
+        metadata: {
+          name: 'Past',
+          channel: 'EMAIL',
+          template: 'T',
+          scheduleTime: '2020-01-01T00:00:00.000Z',
+        },
+      }),
+    );
+    const future = await useCase(repository).execute(
+      command(['r1,p1@example.com,'], {
+        metadata: {
+          name: 'Future',
+          channel: 'EMAIL',
+          template: 'T',
+          scheduleTime: '2999-01-01T00:00:00.000Z',
+        },
+      }),
+    );
+
+    expect(past.scheduleTime).toBeNull();
+    expect(future.scheduleTime).toEqual(new Date('2999-01-01T00:00:00.000Z'));
+  });
+
+  it('rejects a schedule time that is not a date', async () => {
+    const repository = new FakeRepository();
+
+    await expect(
+      useCase(repository).execute(
+        command(['r1,p1@example.com,'], {
+          metadata: { name: 'X', channel: 'EMAIL', template: 'T', scheduleTime: 'next tuesday' },
+        }),
+      ),
+    ).rejects.toThrow(/scheduleTime/);
+    expect(repository.created).toHaveLength(0);
+  });
+});

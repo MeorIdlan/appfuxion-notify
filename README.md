@@ -129,6 +129,72 @@ unique `idempotency_key` and a `(status, scheduled_at)` index for claiming due w
 tenant or campaign cascades through everything it owns. The design rationale is in
 `docs/superpowers/specs/2026-12-08-database-schema-design.md`.
 
+## API
+
+Every `/campaigns` call acts for one tenant. Until authentication lands, that tenant is the
+`x-tenant-id` header (a tenant id or slug); the OIDC tenant claim replaces it, and no route accepts a
+tenant from the body or the query.
+
+### Create a campaign
+
+`POST /campaigns` takes `multipart/form-data` and answers `202 Accepted` once every row is stored
+and a `PENDING` job exists for each recipient. It never waits for delivery.
+
+| Part           | Required | Notes                                                         |
+| -------------- | -------- | ------------------------------------------------------------- |
+| `name`         | yes      | 1–120 characters                                              |
+| `channel`      | yes      | `EMAIL`, `SMS` or `PUSH`                                      |
+| `template`     | yes      | Up to 2000 characters                                         |
+| `scheduleTime` | no       | ISO-8601; absent or in the past means "as soon as due"        |
+| `file`         | yes      | CSV `recipientId,email,phone`; email for EMAIL, phone for SMS |
+
+```bash
+curl -i -X POST http://localhost:3000/campaigns \
+  -H 'x-tenant-id: acme-airlines' \
+  -F 'name=Winter sale' \
+  -F 'channel=EMAIL' \
+  -F 'template=Hello {{name}}' \
+  -F 'file=@recipients.csv'
+```
+
+Send the metadata fields **before** the file part: the CSV is parsed as it arrives, so the API
+refuses a file-first body with a message saying so rather than holding the upload.
+
+The CSV is read row by row (`csv-parse` over the request stream): nothing is buffered in memory or
+written to disk, and rows are written in batches of 500 in a transaction that also inserts their
+jobs. One bad row fails the whole upload with `400` naming the line, and the campaign is deleted, so
+there is never a half-imported campaign. Duplicate `recipientId`s keep the first row. The upload is
+capped by `CAMPAIGN_CSV_MAX_BYTES` (default 256 MiB), which the tenant limit will tighten.
+
+```json
+{
+  "id": "5d0e…",
+  "tenantId": "…",
+  "name": "Winter sale",
+  "channel": "EMAIL",
+  "template": "Hello {{name}}",
+  "scheduleTime": null,
+  "status": "SCHEDULED",
+  "totalRecipients": 2,
+  "sentCount": 0,
+  "failedCount": 0,
+  "createdAt": "2026-12-08T15:00:00.000Z"
+}
+```
+
+Errors share one shape; a CSV problem carries the line and field:
+
+```json
+{
+  "statusCode": 400,
+  "error": "Bad Request",
+  "message": "line 3: email must be a valid email address",
+  "details": { "row": 3, "field": "email", "reason": "must be a valid email address" }
+}
+```
+
+`400` malformed metadata, header or row · `404` unknown tenant · `413` file above the cap.
+
 ## Environment
 
 Copy `.env.example` to `.env` and adjust if needed. The API reads:
