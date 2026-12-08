@@ -34,6 +34,32 @@ npm run dev        # API on :3000, dashboard on :5173
 
 The web app proxies `/health` and `/campaigns` to the API, so open <http://localhost:5173>.
 
+## Run the whole system (Docker)
+
+```bash
+cp .env.example .env      # optional: override ports and credentials
+docker compose up --build
+```
+
+| Service  | URL                     | Notes                                                                    |
+| -------- | ----------------------- | ------------------------------------------------------------------------ |
+| web      | <http://localhost:8080> | nginx serves the built dashboard and proxies the API                     |
+| api      | <http://localhost:3000> | applies migrations, then serves; `/health/ready` gates the web container |
+| postgres | `localhost:5432`        | `notify/notify`, data in the `postgres-data` volume                      |
+| redis    | internal only           | reserved for the queue and rate-limit coordination                       |
+
+Both images are multi-stage and run as non-root: `node` for the API and uid 101 for the
+unprivileged nginx image. The API container runs `prisma migrate deploy` before starting, retrying
+while Postgres comes up; set `RUN_MIGRATIONS=false` to skip that. Override host ports with `WEB_PORT`,
+`API_PORT` and `POSTGRES_PORT`, and the database credentials with `POSTGRES_USER` /
+`POSTGRES_PASSWORD` / `POSTGRES_DB`. On a Podman machine, `podman compose` replaces `docker compose`.
+
+Seed the compose database from the host once it is healthy:
+
+```bash
+DATABASE_URL=postgresql://notify:notify@localhost:5432/notify npm run db:seed
+```
+
 ## Scripts
 
 | Command                                       | What it does                                          |
