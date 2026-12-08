@@ -11,6 +11,21 @@ dashboard.
 - **Shared** — the domain vocabulary both sides agree on (channels, statuses, transitions)
 - **Design** — one token source that generates the Tailwind CSS v4 theme
 
+## System design
+
+![Architecture: clients, edge and API, data and queue, delivery, observability and cross-cutting concerns](docs/diagrams/system-architecture.png)
+
+How the platform is meant to hold at ten million notifications a day: provider-bound scaling, retries
+that survive a provider outage, a queue fed in waves, partitioned retention, the five signals that get
+alerted on, and tenant isolation in three layers.
+
+- [System design](docs/system-design.md) — the written explanation (Part 5). Word version:
+  `docs/system-design.docx`, generated from the Markdown by `docs/tools/build-docx.py`.
+- [Diagram](docs/diagrams/system-architecture.svg) — full size, with
+  [its legend](docs/diagrams/README.md).
+- [Design record](docs/superpowers/specs/2026-12-08-system-design.md) — the decisions, the arithmetic
+  and what was rejected.
+
 ## Requirements
 
 - Node.js 24 or newer
@@ -24,7 +39,7 @@ apps/api          NestJS API (ESM, Vitest)
 apps/web          React + Vite dashboard (Vitest + Testing Library)
 packages/shared   Domain types, enums and rules shared by both apps
 design            tokens.json + the generator that produces tokens.css and theme.css
-docs              PRD and the engineering playbook
+docs              PRD, system design and the engineering playbook
 ```
 
 ## Getting started
