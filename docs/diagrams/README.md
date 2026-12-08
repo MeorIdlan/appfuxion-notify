@@ -1,11 +1,21 @@
 # Diagrams
 
 `system-architecture.svg` is the Part 5 architecture figure (FR-34). `system-architecture.png` is the
-same figure exported for the Word document. The SVG is the source: edit it, then re-export the PNG.
+same figure exported for the Word document, and `system-architecture.html` is the OpenDesign artifact
+it was produced from.
 
 The written explanation that goes with it is [`../system-design.md`](../system-design.md); the
 decisions behind every element are in
 [`../superpowers/specs/2026-12-08-system-design.md`](../superpowers/specs/2026-12-08-system-design.md).
+
+## Where the figure comes from
+
+It is drawn in **OpenDesign**, in this project, from the brief in the design record. The `.html` file
+is the artifact OpenDesign renders; the `.svg` is the same drawing with the page's CSS inlined as
+presentation attributes, so it stands alone in Word, on GitHub and in any image viewer; the `.png` is
+a 1760 × 1080 export of that SVG. Keep the three in step: change the figure in OpenDesign (or edit the
+SVG, which is plain `<rect>`, `<text>` and `<path>`), then re-export the PNG and the `.svg` from the
+artifact.
 
 ## What it shows
 
@@ -24,9 +34,14 @@ concerns that apply to every band.
 
 ## Reading the arrows
 
-- **Solid grey, numbered 1–7**: the normal path, in order. Dashboard → gateway → campaign service →
+- **Solid blue, numbered 1–7**: the normal path, in order. Dashboard → gateway → campaign service →
   PostgreSQL (batched inserts plus the outbox row) → outbox relay → RabbitMQ → worker → adapter →
   provider, and back to the row with status, attempt and counters.
+- **Red dashed**: a failure path. The inset in band 4 is the provider-error path (5xx or 429 → the
+  circuit opens for 30 s → the job is requeued as `DELAYED`); the line on the right is a job that
+  exhausted its five attempts reaching the dead-letter queue.
+- **Numbered badges** sit on the arrow they label, so the numbers read as a sequence rather than a
+  legend to look up.
 
 ## The broker and the cache are different boxes
 
@@ -39,11 +54,6 @@ concerns that apply to every band.
 - **Redis** holds what must be shared and cheap: the per-tenant and per-provider token buckets
   (atomic Lua check-and-decrement) and the dedup keys with their TTL. It is not the queue — a queue is
   a place where a message must survive, and that is RabbitMQ's job, not a cache's.
-- **Red dashed**: a failure path. The inset in band 4 is the provider-error path (5xx or 429 → the
-  circuit opens for 30 s → the job is requeued as `DELAYED`); the long arrow on the right is a job
-  that exhausted its five attempts reaching the dead-letter queue.
-- **Numbered badges** sit on the arrow they label, so the numbers read as a sequence rather than a
-  legend to look up.
 
 ## Numbers on the figure
 
@@ -54,14 +64,12 @@ provider accounts and workers, and says so instead of pretending differently.
 
 ## Editing
 
-- Fonts are a system stack (Inter, Segoe UI, system-ui); the palette is the dashboard's design
-  tokens, so the figure and the product look like one system.
-- Every element is plain SVG (`rect`, `text`, `path`), grouped by band with comments. There is no
-  embedded raster image and no external reference, so the file renders in a browser, in Word and on
-  GitHub without the design tool.
-- Keep the bands to the same vertical grid when adding a node, and re-check the figure at 1760 px and
-  at 1200 px before committing. A node that does not fit the grid is a sign the band is doing too
-  much.
+- Fonts are a system stack (system-ui, Inter, Segoe UI); the palette is the dashboard's design tokens,
+  so the figure and the product look like one system.
+- The SVG has no stylesheet, no embedded raster image and no external reference: every colour, size
+  and weight is an attribute on the element, which is what lets Word and GitHub render it as designed.
+- Keep the bands to the same vertical grid when adding a node, and re-check the drawing at 1760 px and
+  at 1200 px before committing. A node that does not fit the grid is a sign the band is doing too much.
 
-To re-export the PNG, open `system-architecture.svg` at its natural size (1760 × 1080) and export at
-that size; the committed PNG is that export.
+To re-export, open `system-architecture.svg` at its natural size (1760 × 1080) and export at that size;
+the committed PNG is that export.

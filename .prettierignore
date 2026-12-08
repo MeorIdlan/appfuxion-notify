@@ -11,6 +11,9 @@ design/theme.css
 # Prisma generated client
 apps/api/src/generated
 
+# OpenDesign artifact: generated output, and reformatting its inline SVG can change what it draws
+docs/diagrams/system-architecture.html
+
 # Existing project documents are hand-written; keep their layout stable
 AGENTS.md
 appfuxion-notify.md
