@@ -71,7 +71,7 @@ A SaaS platform that lets companies (tenants) send large-scale notifications to 
 ### Part 4 — High throughput & scaling
 
 - **FR-31 2M-recipient scenario** — provide implementation + explanation of the scaling strategy for a campaign to 2 million recipients.
-- **FR-32 Implement one** of: message queue (Kafka/RabbitMQ/BullMQ), batch workers, partitioned processing, or Redis coordination/locking.
+- **FR-32 Implement one** of: message queue (Kafka / RabbitMQ), batch workers, partitioned processing, or Redis coordination/locking.
 - **FR-33 Must include** — back-pressure handling, bottleneck analysis, a rate-limiting strategy, and a benchmark / load-test script.
 
 ### Part 5 — System design

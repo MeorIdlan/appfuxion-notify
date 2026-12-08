@@ -13,20 +13,32 @@ Four bands, left to right, are the path a campaign takes, and each is also a tru
 boundary. The column on the right is observability and control; the strip at the bottom is the
 concerns that apply to every band.
 
-| Band                    | Contains                                                                                                                  | Boundary it enforces                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 1 · Clients             | Operations dashboard: create a campaign, list and detail, sign-in                                                         | Browser validation only; the dashboard holds no delivery state                          |
-| 2 · Edge + API          | API gateway, campaign service (upload + CSV stream, rule engine, query API, outbox relay)                                 | The API never calls a provider; it writes rows and an outbox event in one transaction   |
-| 3 · Data + queue        | PostgreSQL primary, read replica, transactional outbox, Redis + BullMQ, object storage                                    | A job is a row; the queue carries job ids, so a lost message cannot lose a notification |
-| 4 · Delivery            | Delivery workers (claim + idempotency, circuit breaker, retry with backoff), provider adapters, three simulated providers | Workers own the provider conversation and write status back to the row                  |
-| Observability + control | Traces, metrics, logs, dashboards and alerts, dead-letter queue                                                           | Every notification is one traceable chain; failures are inspectable and replayable      |
-| Cross-cutting           | Tenant isolation, idempotency, back-pressure, retention, secrets and supply chain                                         | Applies to every component, not one box                                                 |
+| Band                    | Contains                                                                                                                                         | Boundary it enforces                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| 1 · Clients             | Operations dashboard: create a campaign, list and detail, sign-in                                                                                | Browser validation only; the dashboard holds no delivery state                          |
+| 2 · Edge + API          | API gateway, campaign service (upload + CSV stream, rule engine, query API, outbox relay + job feeder)                                           | The API never calls a provider; it writes rows and an outbox event in one transaction   |
+| 3 · Data + queue        | PostgreSQL primary, read replica, transactional outbox, RabbitMQ (channel queues, retry lane, DLQ), Redis (token buckets, dedup), object storage | A job is a row; the queue carries job ids, so a lost message cannot lose a notification |
+| 4 · Delivery            | Delivery workers (claim + idempotency, circuit breaker, retry with backoff), provider adapters, three simulated providers                        | Workers own the provider conversation and write status back to the row                  |
+| Observability + control | Traces, metrics, logs, dashboards and alerts, dead-letter queue                                                                                  | Every notification is one traceable chain; failures are inspectable and replayable      |
+| Cross-cutting           | Tenant isolation, idempotency, back-pressure, retention, secrets and supply chain                                                                | Applies to every component, not one box                                                 |
 
 ## Reading the arrows
 
 - **Solid grey, numbered 1–7**: the normal path, in order. Dashboard → gateway → campaign service →
-  PostgreSQL (batched inserts plus the outbox row) → outbox relay → Redis → worker → adapter →
+  PostgreSQL (batched inserts plus the outbox row) → outbox relay → RabbitMQ → worker → adapter →
   provider, and back to the row with status, attempt and counters.
+
+## The broker and the cache are different boxes
+
+- **RabbitMQ** carries work: `delivery.email`, `delivery.sms` and `delivery.push` as quorum queues,
+  a retry lane built from delay queues (a TTL plus a dead-letter exchange sends the message back to
+  its channel), a dead-letter queue for what exhausted its attempts, and publisher confirms so the
+  outbox relay knows a message is safe before it marks the event published. The queue is **fed in
+  waves**: the feeder publishes due jobs at the rate the provider quota allows, so the queue holds
+  minutes of work rather than a campaign's worth of messages.
+- **Redis** holds what must be shared and cheap: the per-tenant and per-provider token buckets
+  (atomic Lua check-and-decrement) and the dedup keys with their TTL. It is not the queue — a queue is
+  a place where a message must survive, and that is RabbitMQ's job, not a cache's.
 - **Red dashed**: a failure path. The inset in band 4 is the provider-error path (5xx or 429 → the
   circuit opens for 30 s → the job is requeued as `DELAYED`); the long arrow on the right is a job
   that exhausted its five attempts reaching the dead-letter queue.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1080" viewBox="0 0 1760 1080" role="img" aria-labelledby="title desc" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif">
   <title id="title">Appfuxion Notify — system architecture</title>
-  <desc id="desc">Layered architecture for a multi-tenant email, SMS and push notification platform: operations dashboard, API gateway and campaign service, PostgreSQL with transactional outbox, Redis and BullMQ queues, delivery workers with circuit breakers, provider adapters, simulated providers, an observability column and the cross-cutting concerns.</desc>
+  <desc id="desc">Layered architecture for a multi-tenant email, SMS and push notification platform: operations dashboard, API gateway and campaign service, PostgreSQL with transactional outbox, RabbitMQ queues with a retry lane and dead-letter queue, Redis for token buckets and dedup keys, delivery workers with circuit breakers, provider adapters, simulated providers, an observability column and the cross-cutting concerns.</desc>
 
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -19,7 +19,7 @@
 
   <!-- title -->
   <text x="32" y="52" font-size="24" font-weight="600" fill="#101828">Appfuxion Notify — system architecture</text>
-  <text x="32" y="78" font-size="13" fill="#475467">Multi-tenant email, SMS and push delivery · 10M notifications a day · NestJS, PostgreSQL, Redis + BullMQ, simulated providers</text>
+  <text x="32" y="78" font-size="13" fill="#475467">Multi-tenant email, SMS and push delivery · 10M notifications a day · NestJS, PostgreSQL, RabbitMQ, Redis, simulated providers</text>
   <line x1="32" y1="96" x2="1728" y2="96" stroke="#d8dde5" stroke-width="1"/>
 
   <!-- scale callout -->
@@ -91,10 +91,10 @@
   <text x="304" y="486" font-size="10.5" fill="#475467">from the replica</text>
 
   <rect x="474" y="412" width="170" height="104" rx="8" fill="#eef0f4" stroke="#d8dde5"/>
-  <text x="486" y="434" font-size="12" font-weight="600" fill="#101828">Outbox relay</text>
-  <text x="486" y="454" font-size="10.5" fill="#475467">publishes committed events</text>
-  <text x="486" y="470" font-size="10.5" fill="#475467">at least once; consumers</text>
-  <text x="486" y="486" font-size="10.5" fill="#475467">deduplicate on event id</text>
+  <text x="486" y="434" font-size="12" font-weight="600" fill="#101828">Outbox relay + feeder</text>
+  <text x="486" y="452" font-size="10.5" fill="#475467">events at least once; due</text>
+  <text x="486" y="468" font-size="10.5" fill="#475467">jobs published in waves at</text>
+  <text x="486" y="484" font-size="10.5" fill="#475467">the rate the quota allows</text>
 
   <!-- ============ band 3: data + queue ============ -->
   <rect x="688" y="112" width="364" height="600" rx="12" fill="#f1f3f7" stroke="#e3e7ee"/>
@@ -114,17 +114,21 @@
   <text x="714" y="362" font-size="12" font-weight="600" fill="#101828">Transactional outbox</text>
   <text x="714" y="380" font-size="10.5" fill="#475467">written in the same transaction as the state change</text>
 
-  <rect x="700" y="416" width="340" height="152" rx="10" fill="#ffffff" stroke="#d8dde5"/>
-  <text x="714" y="440" font-size="13" font-weight="600" fill="#101828">Redis + BullMQ</text>
-  <text x="714" y="460" font-size="10.5" fill="#475467">queues: email · sms · push</text>
-  <text x="714" y="478" font-size="10.5" fill="#475467">retry lane, lower priority than fresh work</text>
-  <text x="714" y="496" font-size="10.5" fill="#475467">token buckets: per tenant, per provider account</text>
-  <text x="714" y="514" font-size="10.5" fill="#5f6b7a">dedup keys with TTL · queue carries job ids only</text>
+  <rect x="700" y="416" width="340" height="128" rx="10" fill="#ffffff" stroke="#7d8797"/>
+  <text x="714" y="440" font-size="13" font-weight="600" fill="#101828">RabbitMQ</text>
+  <text x="714" y="460" font-size="10.5" fill="#475467">quorum queues: delivery.email · sms · push</text>
+  <text x="714" y="478" font-size="10.5" fill="#475467">retry lane: TTL delay queues, dead-letter back</text>
+  <text x="714" y="496" font-size="10.5" fill="#475467">dead-letter exchange → DLQ · publisher confirms</text>
+  <text x="714" y="514" font-size="10.5" fill="#5f6b7a">bounded by x-max-length · messages carry job ids only</text>
 
-  <rect x="700" y="588" width="340" height="76" rx="10" fill="#ffffff" stroke="#d8dde5"/>
-  <text x="714" y="610" font-size="12" font-weight="600" fill="#101828">Object storage</text>
-  <text x="714" y="630" font-size="10.5" fill="#475467">dropped partitions archived as Parquet,</text>
-  <text x="714" y="646" font-size="10.5" fill="#475467">past the retention window</text>
+  <rect x="700" y="556" width="340" height="76" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="714" y="578" font-size="12" font-weight="600" fill="#101828">Redis</text>
+  <text x="714" y="598" font-size="10.5" fill="#475467">token buckets: per tenant, per provider account</text>
+  <text x="714" y="614" font-size="10.5" fill="#475467">dedup keys with TTL · atomic Lua check-and-decrement</text>
+
+  <rect x="700" y="644" width="340" height="56" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="714" y="666" font-size="12" font-weight="600" fill="#101828">Object storage</text>
+  <text x="714" y="684" font-size="10.5" fill="#475467">dropped partitions archived as Parquet</text>
 
   <!-- ============ band 4: delivery ============ -->
   <rect x="1068" y="112" width="376" height="600" rx="12" fill="#f1f3f7" stroke="#e3e7ee"/>
@@ -235,12 +239,12 @@
   <circle cx="676" cy="240" r="9" fill="#1d4ed8"/>
   <text x="676" y="244" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">3</text>
 
-  <!-- 4 outbox -> redis -->
+  <!-- 4 outbox -> rabbitmq -->
   <path d="M 870 404 V 412" fill="none" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
   <circle cx="886" cy="408" r="9" fill="#1d4ed8"/>
   <text x="886" y="412" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">4</text>
 
-  <!-- 5 redis -> workers -->
+  <!-- 5 rabbitmq -> workers -->
   <path d="M 1040 480 H 1056 V 330 H 1076" fill="none" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
   <circle cx="1058" cy="470" r="9" fill="#1d4ed8"/>
   <text x="1058" y="474" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">5</text>
