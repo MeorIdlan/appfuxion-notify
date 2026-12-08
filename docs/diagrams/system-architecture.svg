@@ -1,0 +1,319 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1080" viewBox="0 0 1760 1080" role="img" aria-labelledby="title desc" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif">
+  <title id="title">Appfuxion Notify — system architecture</title>
+  <desc id="desc">Layered architecture for a multi-tenant email, SMS and push notification platform: operations dashboard, API gateway and campaign service, PostgreSQL with transactional outbox, Redis and BullMQ queues, delivery workers with circuit breakers, provider adapters, simulated providers, an observability column and the cross-cutting concerns.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7d8797"/>
+    </marker>
+    <marker id="arrow-danger" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d92d20"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1d4ed8"/>
+    </marker>
+  </defs>
+
+  <!-- page -->
+  <rect x="0" y="0" width="1760" height="1080" fill="#f7f8fa"/>
+
+  <!-- title -->
+  <text x="32" y="52" font-size="24" font-weight="600" fill="#101828">Appfuxion Notify — system architecture</text>
+  <text x="32" y="78" font-size="13" fill="#475467">Multi-tenant email, SMS and push delivery · 10M notifications a day · NestJS, PostgreSQL, Redis + BullMQ, simulated providers</text>
+  <line x1="32" y1="96" x2="1728" y2="96" stroke="#d8dde5" stroke-width="1"/>
+
+  <!-- scale callout -->
+  <rect x="1180" y="24" width="548" height="58" rx="10" fill="#e8edfb" stroke="#1d4ed8" stroke-opacity="0.35"/>
+  <text x="1198" y="45" font-size="11.5" font-weight="600" fill="#1d4ed8">Scale that shapes the design</text>
+  <text x="1198" y="62" font-size="11" fill="#101828">10M a day ≈ 116/s average, ≈ 1,200/s burst. One provider account = 100/min per channel,</text>
+  <text x="1198" y="76" font-size="11" fill="#101828">so we scale provider accounts and workers — not API pods.</text>
+
+  <!-- ============ band 1: clients ============ -->
+  <rect x="32" y="112" width="220" height="600" rx="12" fill="#f1f3f7" stroke="#e3e7ee"/>
+  <text x="48" y="136" font-size="11" font-weight="600" letter-spacing="0.08em" fill="#5f6b7a">1 · CLIENTS</text>
+
+  <rect x="44" y="152" width="196" height="132" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="58" y="178" font-size="13" font-weight="600" fill="#101828">Operations dashboard</text>
+  <text x="58" y="198" font-size="10.5" fill="#475467">React + TypeScript</text>
+  <text x="58" y="215" font-size="10.5" fill="#475467">React Query, live polling</text>
+  <text x="58" y="238" font-size="10.5" fill="#5f6b7a">create a campaign, watch it</text>
+  <text x="58" y="253" font-size="10.5" fill="#5f6b7a">send, read the error breakdown</text>
+
+  <rect x="44" y="300" width="196" height="92" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="58" y="322" font-size="12" font-weight="600" fill="#101828">Create campaign</text>
+  <text x="58" y="342" font-size="10.5" fill="#475467">CSV validated in the browser,</text>
+  <text x="58" y="358" font-size="10.5" fill="#475467">first rows previewed, upload</text>
+  <text x="58" y="374" font-size="10.5" fill="#475467">progress shown</text>
+
+  <rect x="44" y="404" width="196" height="92" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="58" y="426" font-size="12" font-weight="600" fill="#101828">List + detail</text>
+  <text x="58" y="446" font-size="10.5" fill="#475467">search, filter, paginate,</text>
+  <text x="58" y="462" font-size="10.5" fill="#475467">polling updates, delivery-rate</text>
+  <text x="58" y="478" font-size="10.5" fill="#475467">graph, error breakdown</text>
+
+  <rect x="44" y="508" width="196" height="72" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="58" y="530" font-size="12" font-weight="600" fill="#101828">Sign in</text>
+  <text x="58" y="550" font-size="10.5" fill="#475467">OIDC, short-lived JWT</text>
+  <text x="58" y="566" font-size="10.5" fill="#475467">carrying the tenant claim</text>
+
+  <!-- ============ band 2: edge + api ============ -->
+  <rect x="268" y="112" width="404" height="600" rx="12" fill="#f1f3f7" stroke="#e3e7ee"/>
+  <text x="284" y="136" font-size="11" font-weight="600" letter-spacing="0.08em" fill="#5f6b7a">2 · EDGE + API</text>
+
+  <rect x="280" y="152" width="380" height="64" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="294" y="176" font-size="13" font-weight="600" fill="#101828">API gateway</text>
+  <text x="294" y="196" font-size="10.5" fill="#475467">TLS · WAF · JWT auth · per-tenant rate limit · payload caps</text>
+
+  <rect x="280" y="556" width="380" height="64" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="294" y="578" font-size="12" font-weight="600" fill="#101828">Health probes</text>
+  <text x="294" y="598" font-size="10.5" fill="#475467">/health liveness · /health/ready checks the database</text>
+
+  <rect x="280" y="236" width="380" height="300" rx="10" fill="#ffffff" stroke="#7d8797"/>
+  <text x="294" y="262" font-size="13" font-weight="600" fill="#101828">Campaign service — NestJS</text>
+  <text x="294" y="280" font-size="10.5" fill="#475467">stateless · N replicas · tenant from the token, never the body</text>
+
+  <rect x="292" y="300" width="170" height="104" rx="8" fill="#eef0f4" stroke="#d8dde5"/>
+  <text x="304" y="322" font-size="12" font-weight="600" fill="#101828">POST /campaigns</text>
+  <text x="304" y="342" font-size="10.5" fill="#475467">streams the CSV, validates</text>
+  <text x="304" y="358" font-size="10.5" fill="#475467">row by row, inserts in</text>
+  <text x="304" y="374" font-size="10.5" fill="#475467">batches of 1,000</text>
+
+  <rect x="474" y="300" width="170" height="104" rx="8" fill="#eef0f4" stroke="#d8dde5"/>
+  <text x="486" y="322" font-size="12" font-weight="600" fill="#101828">Rule engine</text>
+  <text x="486" y="342" font-size="10.5" fill="#475467">suppression, quiet hours,</text>
+  <text x="486" y="358" font-size="10.5" fill="#475467">credit check, dedup —</text>
+  <text x="486" y="374" font-size="10.5" fill="#475467">one ordered chain</text>
+
+  <rect x="292" y="412" width="170" height="104" rx="8" fill="#eef0f4" stroke="#d8dde5"/>
+  <text x="304" y="434" font-size="12" font-weight="600" fill="#101828">Query API</text>
+  <text x="304" y="454" font-size="10.5" fill="#475467">tenant-scoped list and</text>
+  <text x="304" y="470" font-size="10.5" fill="#475467">detail, counters read</text>
+  <text x="304" y="486" font-size="10.5" fill="#475467">from the replica</text>
+
+  <rect x="474" y="412" width="170" height="104" rx="8" fill="#eef0f4" stroke="#d8dde5"/>
+  <text x="486" y="434" font-size="12" font-weight="600" fill="#101828">Outbox relay</text>
+  <text x="486" y="454" font-size="10.5" fill="#475467">publishes committed events</text>
+  <text x="486" y="470" font-size="10.5" fill="#475467">at least once; consumers</text>
+  <text x="486" y="486" font-size="10.5" fill="#475467">deduplicate on event id</text>
+
+  <!-- ============ band 3: data + queue ============ -->
+  <rect x="688" y="112" width="364" height="600" rx="12" fill="#f1f3f7" stroke="#e3e7ee"/>
+  <text x="704" y="136" font-size="11" font-weight="600" letter-spacing="0.08em" fill="#5f6b7a">3 · DATA + QUEUE</text>
+
+  <rect x="700" y="152" width="340" height="104" rx="10" fill="#ffffff" stroke="#7d8797"/>
+  <text x="714" y="176" font-size="13" font-weight="600" fill="#101828">PostgreSQL primary</text>
+  <text x="714" y="196" font-size="10.5" fill="#475467">system of record: jobs are rows, not messages</text>
+  <text x="714" y="214" font-size="10.5" fill="#475467">monthly partitions, tenant-scoped indexes</text>
+  <text x="714" y="232" font-size="10.5" fill="#5f6b7a">(tenant_id, status) · idempotency key unique</text>
+
+  <rect x="700" y="268" width="340" height="60" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="714" y="290" font-size="12" font-weight="600" fill="#101828">Read replica</text>
+  <text x="714" y="308" font-size="10.5" fill="#475467">dashboard queries and the error breakdown</text>
+
+  <rect x="700" y="340" width="340" height="64" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="714" y="362" font-size="12" font-weight="600" fill="#101828">Transactional outbox</text>
+  <text x="714" y="380" font-size="10.5" fill="#475467">written in the same transaction as the state change</text>
+
+  <rect x="700" y="416" width="340" height="152" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="714" y="440" font-size="13" font-weight="600" fill="#101828">Redis + BullMQ</text>
+  <text x="714" y="460" font-size="10.5" fill="#475467">queues: email · sms · push</text>
+  <text x="714" y="478" font-size="10.5" fill="#475467">retry lane, lower priority than fresh work</text>
+  <text x="714" y="496" font-size="10.5" fill="#475467">token buckets: per tenant, per provider account</text>
+  <text x="714" y="514" font-size="10.5" fill="#5f6b7a">dedup keys with TTL · queue carries job ids only</text>
+
+  <rect x="700" y="588" width="340" height="76" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="714" y="610" font-size="12" font-weight="600" fill="#101828">Object storage</text>
+  <text x="714" y="630" font-size="10.5" fill="#475467">dropped partitions archived as Parquet,</text>
+  <text x="714" y="646" font-size="10.5" fill="#475467">past the retention window</text>
+
+  <!-- ============ band 4: delivery ============ -->
+  <rect x="1068" y="112" width="376" height="600" rx="12" fill="#f1f3f7" stroke="#e3e7ee"/>
+  <text x="1084" y="136" font-size="11" font-weight="600" letter-spacing="0.08em" fill="#5f6b7a">4 · DELIVERY</text>
+
+  <rect x="1080" y="152" width="352" height="224" rx="10" fill="#ffffff" stroke="#7d8797"/>
+  <text x="1094" y="176" font-size="13" font-weight="600" fill="#101828">Delivery workers</text>
+  <text x="1094" y="194" font-size="10.5" fill="#475467">N replicas · I/O bound, not CPU bound</text>
+
+  <rect x="1092" y="206" width="328" height="44" rx="8" fill="#eef0f4" stroke="#d8dde5"/>
+  <text x="1104" y="224" font-size="11.5" font-weight="600" fill="#101828">Claim + idempotency</text>
+  <text x="1104" y="240" font-size="10.5" fill="#475467">UPDATE … WHERE status = 'PENDING' RETURNING</text>
+
+  <rect x="1092" y="258" width="328" height="44" rx="8" fill="#fef0c7" stroke="#b54708" stroke-opacity="0.45"/>
+  <text x="1104" y="276" font-size="11.5" font-weight="600" fill="#93370d">Circuit breaker</text>
+  <text x="1104" y="292" font-size="10.5" fill="#93370d">per provider and channel · open 30 s · half-open probe</text>
+
+  <rect x="1092" y="310" width="328" height="44" rx="8" fill="#eef0f4" stroke="#d8dde5"/>
+  <text x="1104" y="328" font-size="11.5" font-weight="600" fill="#101828">Retry + backoff + jitter</text>
+  <text x="1104" y="344" font-size="10.5" fill="#475467">5 attempts · 2 s ×2 · cap 5 min · full jitter</text>
+
+  <rect x="1080" y="392" width="352" height="56" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1094" y="414" font-size="12" font-weight="600" fill="#101828">Provider adapters</text>
+  <text x="1094" y="432" font-size="10.5" fill="#475467">one bulkhead per channel: an outage stays in its lane</text>
+
+  <rect x="1080" y="464" width="108" height="88" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1092" y="488" font-size="12.5" font-weight="600" fill="#101828">Email</text>
+  <text x="1092" y="506" font-size="10.5" fill="#475467">provider</text>
+  <text x="1092" y="524" font-size="10.5" fill="#475467">100 req/min</text>
+  <text x="1092" y="542" font-size="10.5" fill="#5f6b7a">15–25% fail</text>
+
+  <rect x="1202" y="464" width="108" height="88" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1214" y="488" font-size="12.5" font-weight="600" fill="#101828">SMS</text>
+  <text x="1214" y="506" font-size="10.5" fill="#475467">provider</text>
+  <text x="1214" y="524" font-size="10.5" fill="#475467">100 req/min</text>
+  <text x="1214" y="542" font-size="10.5" fill="#5f6b7a">15–25% fail</text>
+
+  <rect x="1324" y="464" width="108" height="88" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1336" y="488" font-size="12.5" font-weight="600" fill="#101828">Push</text>
+  <text x="1336" y="506" font-size="10.5" fill="#475467">provider</text>
+  <text x="1336" y="524" font-size="10.5" fill="#475467">100 req/min</text>
+  <text x="1336" y="542" font-size="10.5" fill="#5f6b7a">15–25% fail</text>
+
+  <text x="1080" y="584" font-size="10.5" fill="#5f6b7a">Simulated providers (FR-11). Production swaps the adapter,</text>
+  <text x="1080" y="600" font-size="10.5" fill="#5f6b7a">not the worker: real vendors sit behind the same interface.</text>
+
+  <rect x="1080" y="616" width="352" height="84" rx="10" fill="#fff7f6" stroke="#d92d20" stroke-opacity="0.35"/>
+  <text x="1094" y="636" font-size="10.5" font-weight="600" fill="#b42318">Failure path: a provider call fails</text>
+  <rect x="1094" y="646" width="96" height="40" rx="6" fill="#ffffff" stroke="#d92d20" stroke-opacity="0.4"/>
+  <text x="1102" y="670" font-size="9.5" fill="#101828">5xx or 429</text>
+  <path d="M 1194 666 H 1212" fill="none" stroke="#d92d20" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-danger)"/>
+  <rect x="1216" y="646" width="96" height="40" rx="6" fill="#ffffff" stroke="#d92d20" stroke-opacity="0.4"/>
+  <text x="1224" y="663" font-size="9.5" fill="#101828">circuit opens</text>
+  <text x="1224" y="676" font-size="9.5" fill="#101828">for 30 s</text>
+  <path d="M 1316 666 H 1334" fill="none" stroke="#d92d20" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-danger)"/>
+  <rect x="1338" y="646" width="82" height="40" rx="6" fill="#ffffff" stroke="#d92d20" stroke-opacity="0.4"/>
+  <text x="1346" y="663" font-size="9.5" fill="#101828">requeued as</text>
+  <text x="1346" y="676" font-size="9.5" fill="#101828">DELAYED</text>
+
+  <!-- ============ observability column ============ -->
+  <rect x="1460" y="112" width="268" height="600" rx="12" fill="#f1f3f7" stroke="#e3e7ee"/>
+  <text x="1476" y="136" font-size="11" font-weight="600" letter-spacing="0.08em" fill="#5f6b7a">OBSERVABILITY + CONTROL</text>
+
+  <rect x="1472" y="152" width="244" height="96" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1486" y="174" font-size="12" font-weight="600" fill="#101828">Traces</text>
+  <text x="1486" y="192" font-size="10.5" fill="#475467">OpenTelemetry, one trace per</text>
+  <text x="1486" y="208" font-size="10.5" fill="#475467">notification through the</text>
+  <text x="1486" y="224" font-size="10.5" fill="#475467">correlationId</text>
+
+  <rect x="1472" y="260" width="244" height="104" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1486" y="282" font-size="12" font-weight="600" fill="#101828">Metrics</text>
+  <text x="1486" y="300" font-size="10.5" fill="#475467">throughput · failure rate</text>
+  <text x="1486" y="316" font-size="10.5" fill="#475467">retry rate · queue backlog</text>
+  <text x="1486" y="332" font-size="10.5" fill="#475467">processing latency p50/p95</text>
+  <text x="1486" y="348" font-size="10.5" fill="#475467">circuit state · outbox lag</text>
+
+  <rect x="1472" y="376" width="244" height="88" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1486" y="398" font-size="12" font-weight="600" fill="#101828">Logs</text>
+  <text x="1486" y="416" font-size="10.5" fill="#475467">structured JSON: tenantId,</text>
+  <text x="1486" y="432" font-size="10.5" fill="#475467">campaignId, notificationId,</text>
+  <text x="1486" y="448" font-size="10.5" fill="#475467">retryCount, status — PII masked</text>
+
+  <rect x="1472" y="476" width="244" height="84" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1486" y="498" font-size="12" font-weight="600" fill="#101828">Dashboards + alerts</text>
+  <text x="1486" y="516" font-size="10.5" fill="#475467">failure rate &gt; 25% for 5 min</text>
+  <text x="1486" y="532" font-size="10.5" fill="#475467">backlog older than 5 min of work</text>
+  <text x="1486" y="548" font-size="10.5" fill="#475467">p95 latency &gt; 2 s · breaker open</text>
+
+  <rect x="1472" y="572" width="244" height="92" rx="10" fill="#fee4e2" stroke="#d92d20" stroke-opacity="0.4"/>
+  <text x="1486" y="594" font-size="12" font-weight="600" fill="#912018">Dead-letter queue</text>
+  <text x="1486" y="612" font-size="10.5" fill="#912018">every failed send is kept with</text>
+  <text x="1486" y="628" font-size="10.5" fill="#912018">its attempts and provider</text>
+  <text x="1486" y="644" font-size="10.5" fill="#912018">response, then replayed</text>
+
+  <!-- ============ flows ============ -->
+  <!-- 1 dashboard -> gateway -->
+  <path d="M 240 218 H 260 V 184 H 276" fill="none" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <circle cx="250" cy="201" r="9" fill="#1d4ed8"/>
+  <text x="250" y="205" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">1</text>
+
+  <!-- 2 gateway -> campaign service -->
+  <path d="M 470 216 V 232" fill="none" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <circle cx="486" cy="225" r="9" fill="#1d4ed8"/>
+  <text x="486" y="229" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">2</text>
+
+  <!-- 3 campaign service -> postgres -->
+  <path d="M 660 270 H 676 V 200 H 696" fill="none" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <circle cx="676" cy="240" r="9" fill="#1d4ed8"/>
+  <text x="676" y="244" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">3</text>
+
+  <!-- 4 outbox -> redis -->
+  <path d="M 870 404 V 412" fill="none" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <circle cx="886" cy="408" r="9" fill="#1d4ed8"/>
+  <text x="886" y="412" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">4</text>
+
+  <!-- 5 redis -> workers -->
+  <path d="M 1040 480 H 1056 V 330 H 1076" fill="none" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <circle cx="1058" cy="470" r="9" fill="#1d4ed8"/>
+  <text x="1058" y="474" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">5</text>
+
+  <!-- 6 workers -> adapters -> providers -->
+  <path d="M 1256 376 V 388" fill="none" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <circle cx="1272" cy="384" r="9" fill="#1d4ed8"/>
+  <text x="1272" y="388" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">6</text>
+  <path d="M 1256 448 V 456 H 1134 M 1256 456 H 1378" fill="none" stroke="#7d8797" stroke-width="1.5"/>
+  <path d="M 1134 456 V 460 M 1256 456 V 460 M 1378 456 V 460" fill="none" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- 7 workers -> postgres (status, attempt, counters) -->
+  <path d="M 1256 152 V 120 H 870 V 148" fill="none" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow-accent)" opacity="0.85"/>
+  <circle cx="1060" cy="120" r="9" fill="#1d4ed8"/>
+  <text x="1060" y="124" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">7</text>
+
+  <!-- failure path: retries exhausted -> DLQ -->
+  <path d="M 1420 332 H 1452 V 610 H 1468" fill="none" stroke="#d92d20" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-danger)"/>
+  <text x="1440" y="470" font-size="9" fill="#b42318" transform="rotate(90 1440 470)">5 attempts exhausted</text>
+
+  <!-- ============ legend + failure paths ============ -->
+  <rect x="32" y="728" width="828" height="128" rx="12" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="48" y="752" font-size="11" font-weight="600" letter-spacing="0.08em" fill="#5f6b7a">HOW TO READ IT</text>
+  <circle cx="60" cy="775" r="9" fill="#1d4ed8"/>
+  <text x="60" y="779" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">n</text>
+  <text x="78" y="779" font-size="10.5" fill="#101828">1–7 is the request and delivery path, in order: dashboard → gateway → API → outbox → queue → worker → provider, and back to the row.</text>
+  <line x1="48" y1="798" x2="122" y2="798" stroke="#7d8797" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="136" y="802" font-size="10.5" fill="#101828">solid grey: normal flow.</text>
+  <line x1="300" y1="798" x2="374" y2="798" stroke="#d92d20" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-danger)"/>
+  <text x="388" y="802" font-size="10.5" fill="#101828">red dashed: a failure path.</text>
+  <text x="48" y="826" font-size="10.5" fill="#475467">Each band is a trust and scaling boundary: the API never calls a provider, the queue carries only job ids, and a job is a row — the queue can lose a</text>
+  <text x="48" y="842" font-size="10.5" fill="#475467">message without losing a notification. The band-4 inset is the provider-error path; the long red arrow is a job that exhausted its retries.</text>
+
+  <rect x="880" y="728" width="848" height="128" rx="12" fill="#fff7f6" stroke="#d92d20" stroke-opacity="0.35"/>
+  <text x="896" y="752" font-size="11" font-weight="600" letter-spacing="0.08em" fill="#b42318">FAILURE PATHS</text>
+  <text x="896" y="775" font-size="10.5" fill="#101828"><tspan font-weight="600">Provider 5xx or 429</tspan> → circuit opens for 30 s, jobs requeued as DELAYED, alert fires; nothing is marked failed yet.</text>
+  <text x="896" y="795" font-size="10.5" fill="#101828"><tspan font-weight="600">Retry storm</tspan> → full jitter, a 10% retry budget and the lower-priority retry lane keep fresh campaigns ahead of retries.</text>
+  <text x="896" y="815" font-size="10.5" fill="#101828"><tspan font-weight="600">One provider down</tspan> → the per-channel bulkhead keeps the other two channels sending; held jobs are capped.</text>
+  <text x="896" y="835" font-size="10.5" fill="#101828"><tspan font-weight="600">5 attempts exhausted</tspan> → the job lands in the dead-letter queue with its attempts, ready to inspect and replay.</text>
+
+  <!-- ============ cross-cutting ============ -->
+  <rect x="32" y="872" width="1696" height="152" rx="12" fill="#f1f3f7" stroke="#e3e7ee"/>
+  <text x="48" y="896" font-size="11" font-weight="600" letter-spacing="0.08em" fill="#5f6b7a">CROSS-CUTTING</text>
+
+  <rect x="48" y="908" width="326" height="100" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="62" y="930" font-size="12" font-weight="600" fill="#101828">Tenant isolation</text>
+  <text x="62" y="950" font-size="10.5" fill="#475467">tenant from the JWT claim, repository</text>
+  <text x="62" y="966" font-size="10.5" fill="#475467">scoping on every query, Postgres RLS</text>
+  <text x="62" y="982" font-size="10.5" fill="#475467">as the second line</text>
+
+  <rect x="386" y="908" width="326" height="100" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="400" y="930" font-size="12" font-weight="600" fill="#101828">Idempotency</text>
+  <text x="400" y="950" font-size="10.5" fill="#475467">one unique key per message, conditional</text>
+  <text x="400" y="966" font-size="10.5" fill="#475467">claim before each send, unique</text>
+  <text x="400" y="982" font-size="10.5" fill="#475467">(job, attempt) row</text>
+
+  <rect x="724" y="908" width="326" height="100" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="738" y="930" font-size="12" font-weight="600" fill="#101828">Back-pressure</text>
+  <text x="738" y="950" font-size="10.5" fill="#475467">bounded queues, a paused CSV stream</text>
+  <text x="738" y="966" font-size="10.5" fill="#475467">when writes fall behind, per-tenant</text>
+  <text x="738" y="982" font-size="10.5" fill="#475467">concurrency caps</text>
+
+  <rect x="1062" y="908" width="326" height="100" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1076" y="930" font-size="12" font-weight="600" fill="#101828">Retention</text>
+  <text x="1076" y="950" font-size="10.5" fill="#475467">attempts 30 days, jobs 90 days, monthly</text>
+  <text x="1076" y="966" font-size="10.5" fill="#475467">partitions dropped whole, aggregates</text>
+  <text x="1076" y="982" font-size="10.5" fill="#475467">archived to object storage</text>
+
+  <rect x="1400" y="908" width="312" height="100" rx="10" fill="#ffffff" stroke="#d8dde5"/>
+  <text x="1414" y="930" font-size="12" font-weight="600" fill="#101828">Secrets + supply chain</text>
+  <text x="1414" y="950" font-size="10.5" fill="#475467">secrets from the environment, never</text>
+  <text x="1414" y="966" font-size="10.5" fill="#475467">in the image; pinned dependencies,</text>
+  <text x="1414" y="982" font-size="10.5" fill="#475467">audit and image scan in CI</text>
+
+  <text x="32" y="1052" font-size="10.5" fill="#5f6b7a">Appfuxion Notify · Part 5 system design · the written explanation is docs/system-design.md · source of this figure: docs/diagrams/system-architecture.svg</text>
+</svg>
