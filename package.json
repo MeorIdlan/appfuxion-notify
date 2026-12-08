@@ -25,6 +25,10 @@
     "format:check": "prettier --check .",
     "test": "npm run test:design && npm run build --workspace @appfuxion/shared && npm run test --workspaces --if-present",
     "test:design": "node --test design/tokens.test.mjs design/usage.test.mjs",
+    "db:migrate": "npm run db:migrate --workspace @appfuxion/api",
+    "db:deploy": "npm run db:deploy --workspace @appfuxion/api",
+    "db:seed": "npm run db:seed --workspace @appfuxion/api",
+    "db:test": "npm run db:test --workspace @appfuxion/api",
     "design:tokens": "node design/generate.mjs"
   },
   "devDependencies": {
