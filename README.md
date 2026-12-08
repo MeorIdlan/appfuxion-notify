@@ -49,6 +49,10 @@ The web app proxies `/health` and `/campaigns` to the API, so open <http://local
 | `npm run format:check`                        | Prettier check                                        |
 | `npm run typecheck`                           | TypeScript across every workspace                     |
 | `npm run design:tokens`                       | Regenerate `design/tokens.css` and `design/theme.css` |
+| `npm run db:migrate`                          | Create and apply a migration (development)            |
+| `npm run db:deploy`                           | Apply committed migrations (CI and environments)      |
+| `npm run db:seed`                             | Seed two development tenants                          |
+| `npm run db:test`                             | Database integration suite against a real Postgres    |
 
 ## Design tokens
 
@@ -63,18 +67,40 @@ written. `design/generate.mjs` generates two committed artifacts:
 declared foreground/background pair in both themes. See `design/README.md` for the palette,
 type scale and the reasoning behind them.
 
+## Data model
+
+Prisma 7 with the node-postgres driver adapter. The schema lives at
+`apps/api/prisma/schema.prisma`; migrations are committed SQL under
+`apps/api/prisma/migrations/`.
+
+| Table               | Holds                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `tenants`           | A company: slug, name, timezone, monthly message limit, remaining credits             |
+| `campaigns`         | One send request: channel, template, schedule, status, recipient/sent/failed counters |
+| `recipients`        | An uploaded row: the tenant's own recipient ID, email, phone, timezone                |
+| `notification_jobs` | The delivery unit: channel, status, retry count, schedule, unique idempotency key     |
+| `delivery_attempts` | Every provider call: attempt number, provider, outcome, response                      |
+
+Every table carries `tenant_id`. Campaigns and jobs are indexed on `(tenant_id, status)`; jobs have a
+unique `idempotency_key` and a `(status, scheduled_at)` index for claiming due work. Deleting a
+tenant or campaign cascades through everything it owns. The design rationale is in
+`docs/superpowers/specs/2026-12-08-database-schema-design.md`.
+
 ## Environment
 
 Copy `.env.example` to `.env` and adjust if needed. The API reads:
 
-| Variable     | Default                 | Purpose                             |
-| ------------ | ----------------------- | ----------------------------------- |
-| `PORT`       | `3000`                  | API listen port                     |
-| `WEB_ORIGIN` | `http://localhost:5173` | Allowed CORS origin for the web app |
+| Variable       | Default                                             | Purpose                             |
+| -------------- | --------------------------------------------------- | ----------------------------------- |
+| `DATABASE_URL` | `postgresql://notify:notify@localhost:55432/notify` | Postgres connection string          |
+| `PORT`         | `3000`                                              | API listen port                     |
+| `WEB_ORIGIN`   | `http://localhost:5173`                             | Allowed CORS origin for the web app |
 
 The web dev server targets `http://localhost:3000`; set `API_URL` to point it elsewhere.
 
 ## Health
 
-`GET /health` returns the service status and uptime. `GET /channels` returns the supported
-delivery channels. Docker health checks and CI use the same endpoints.
+`GET /health` is a liveness probe and never touches the database. `GET /health/ready` pings Postgres
+and returns `200 { status: "ready", database: "up" }` or `503 { status: "unavailable", database:
+"down" }`. `GET /channels` returns the supported delivery channels. Docker health checks and CI use
+these endpoints.
