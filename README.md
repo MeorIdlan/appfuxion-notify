@@ -1,5 +1,7 @@
 # Appfuxion Notify
 
+[![CI](https://github.com/MeorIdlan/appfuxion-notify/actions/workflows/ci.yml/badge.svg)](https://github.com/MeorIdlan/appfuxion-notify/actions/workflows/ci.yml)
+
 Multi-tenant notification and campaign platform: companies send email, SMS and push
 notifications to their customers at scale, and operations teams monitor every campaign from one
 dashboard.
@@ -130,3 +132,14 @@ The web dev server targets `http://localhost:3000`; set `API_URL` to point it el
 and returns `200 { status: "ready", database: "up" }` or `503 { status: "unavailable", database:
 "down" }`. `GET /channels` returns the supported delivery channels. Docker health checks and CI use
 these endpoints.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request to `main`, with read-only
+permissions and concurrency cancellation:
+
+1. **Lint, typecheck, build and test** — `npm ci`, lint, `format:check`, typecheck, build, the design,
+   shared, API and web suites, the database suite against a Postgres 17 service, then the seed.
+2. **Build images and smoke-test the stack** — builds both images, starts compose, waits for
+   `/health/ready` through the web proxy, asserts the channels endpoint and the app shell, and tears
+   the stack down even when a step fails.
