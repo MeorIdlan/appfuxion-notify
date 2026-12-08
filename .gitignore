@@ -32,3 +32,6 @@ coverage/
 .env
 .env.*
 !.env.example
+
+# The company's assessment — local reference only, never commit
+docs/*.pdf
