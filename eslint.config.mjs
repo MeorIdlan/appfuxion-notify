@@ -17,6 +17,7 @@ export default tseslint.config(
       '.scratchpad/**',
       'design/tokens.css',
       'design/theme.css',
+      'apps/api/src/generated/**',
     ],
   },
   js.configs.recommended,

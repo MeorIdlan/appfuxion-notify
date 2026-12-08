@@ -8,6 +8,9 @@ package-lock.json
 design/tokens.css
 design/theme.css
 
+# Prisma generated client
+apps/api/src/generated
+
 # Existing project documents are hand-written; keep their layout stable
 AGENTS.md
 appfuxion-notify.md

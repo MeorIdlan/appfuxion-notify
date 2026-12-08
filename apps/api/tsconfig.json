@@ -13,6 +13,14 @@
     "outDir": "./dist",
     "incremental": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts", "vitest.config.e2e.ts"],
+  "include": [
+    "src/**/*.ts",
+    "test/**/*.ts",
+    "prisma/**/*.ts",
+    "prisma7.config.ts",
+    "vitest.config.ts",
+    "vitest.config.e2e.ts",
+    "vitest.config.db.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

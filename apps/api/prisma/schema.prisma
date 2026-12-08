@@ -1,0 +1,150 @@
+// Data model for the notification platform (FR-19). Every table is tenant-scoped,
+// expensive queries are indexed on (tenant_id, status), and a job's idempotency key
+// is unique so a crash cannot produce a second send.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Channel {
+  EMAIL
+  SMS
+  PUSH
+}
+
+enum CampaignStatus {
+  SCHEDULED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum NotificationStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  SKIPPED
+  DELAYED
+  DISCARDED
+}
+
+enum DeliveryOutcome {
+  SUCCESS
+  FAILURE
+}
+
+/// A company using the platform. Quota and credit fields back the billing rules.
+model Tenant {
+  id                  String   @id @default(uuid()) @db.Uuid
+  slug                String   @unique
+  name                String
+  timezone            String   @default("UTC")
+  monthlyMessageLimit Int      @default(0)
+  remainingCredits    Int      @default(0)
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @db.Timestamptz(3)
+
+  campaigns  Campaign[]
+  recipients Recipient[]
+  jobs       NotificationJob[]
+  attempts   DeliveryAttempt[]
+
+  @@map("tenants")
+}
+
+/// One send request for a tenant. Counters are denormalised so the dashboard can
+/// list campaigns without aggregating millions of jobs on every request.
+model Campaign {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @db.Uuid
+  name            String
+  channel         Channel
+  template        String
+  scheduleTime    DateTime?      @db.Timestamptz(3)
+  status          CampaignStatus @default(SCHEDULED)
+  totalRecipients Int            @default(0)
+  sentCount       Int            @default(0)
+  failedCount     Int            @default(0)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recipients Recipient[]
+  jobs       NotificationJob[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@map("campaigns")
+}
+
+/// An uploaded row. `recipientId` is the tenant's own identifier for the person;
+/// `timezone` supports the quiet-hours rule without another lookup.
+model Recipient {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  campaignId  String   @db.Uuid
+  recipientId String
+  email       String?
+  phone       String?
+  timezone    String   @default("UTC")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  campaign Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  jobs     NotificationJob[]
+
+  @@unique([campaignId, recipientId])
+  @@index([tenantId, campaignId])
+  @@map("recipients")
+}
+
+/// The unit of delivery. A unique idempotency key plus the status index let workers
+/// claim work safely and retry without ever sending twice.
+model NotificationJob {
+  id             String             @id @default(uuid()) @db.Uuid
+  tenantId       String             @db.Uuid
+  campaignId     String             @db.Uuid
+  recipientId    String             @db.Uuid
+  channel        Channel
+  status         NotificationStatus @default(PENDING)
+  retryCount     Int                @default(0)
+  scheduledAt    DateTime           @default(now()) @db.Timestamptz(3)
+  idempotencyKey String             @unique
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  campaign  Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  recipient Recipient         @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  attempts  DeliveryAttempt[]
+
+  @@index([tenantId, status])
+  @@index([campaignId, status])
+  @@index([status, scheduledAt])
+  @@map("notification_jobs")
+}
+
+/// Every provider call, success or failure, kept for auditing and the error breakdown.
+model DeliveryAttempt {
+  id         String          @id @default(uuid()) @db.Uuid
+  tenantId   String          @db.Uuid
+  jobId      String          @db.Uuid
+  attempt    Int
+  provider   String
+  status     DeliveryOutcome
+  response   Json?
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  job    NotificationJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, attempt])
+  @@index([tenantId, createdAt])
+  @@map("delivery_attempts")
+}

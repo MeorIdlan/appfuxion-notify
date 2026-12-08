@@ -13,13 +13,22 @@
     "test": "vitest run --config vitest.config.ts && vitest run --config vitest.config.e2e.ts",
     "test:unit": "vitest run --config vitest.config.ts",
     "test:e2e": "vitest run --config vitest.config.e2e.ts",
-    "test:watch": "vitest --config vitest.config.ts"
+    "test:watch": "vitest --config vitest.config.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:seed": "prisma db seed",
+    "db:reset": "prisma migrate reset --force",
+    "db:test": "prisma migrate deploy && vitest run --config vitest.config.db.ts"
   },
   "dependencies": {
     "@appfuxion/shared": "*",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
@@ -29,8 +38,12 @@
     "@nestjs/testing": "^12.6.3",
     "@types/express": "^5.0.0",
     "@types/node": "^26.0.0",
+    "@types/pg": "^8.23.1",
     "@types/supertest": "^7.0.0",
+    "dotenv": "^18.0.10",
+    "prisma": "^7.10.1",
     "supertest": "^7.3.2",
+    "tsx": "^4.21.0",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"
   }
