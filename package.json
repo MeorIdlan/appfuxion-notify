@@ -21,6 +21,7 @@
     "start:api": "npm run start:prod --workspace @appfuxion/api",
     "typecheck": "npm run build --workspace @appfuxion/shared && npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
+    "prelint": "npm run build --workspace @appfuxion/shared",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
