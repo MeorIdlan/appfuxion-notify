@@ -1,0 +1,14 @@
+node_modules
+dist
+build
+coverage
+.next
+package-lock.json
+*.tsbuildinfo
+design/tokens.css
+design/theme.css
+
+# Existing project documents are hand-written; keep their layout stable
+AGENTS.md
+appfuxion-notify.md
+docs/*.md

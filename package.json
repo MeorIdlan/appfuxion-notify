@@ -1,0 +1,42 @@
+{
+  "name": "appfuxion-notify",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-tenant notification and campaign platform: NestJS API, React dashboard and a shared domain package.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24.0.0",
+    "npm": ">=11.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace @appfuxion/shared && npm run build --workspace @appfuxion/api && npm run build --workspace @appfuxion/web",
+    "dev": "concurrently -n api,web -c blue,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run start:dev --workspace @appfuxion/api",
+    "dev:web": "npm run dev --workspace @appfuxion/web",
+    "start:api": "npm run start:prod --workspace @appfuxion/api",
+    "typecheck": "npm run build --workspace @appfuxion/shared && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test:design && npm run build --workspace @appfuxion/shared && npm run test --workspaces --if-present",
+    "test:design": "node --test design/tokens.test.mjs design/usage.test.mjs",
+    "design:tokens": "node design/generate.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "concurrently": "^9.2.3",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.4.26",
+    "globals": "^17.0.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

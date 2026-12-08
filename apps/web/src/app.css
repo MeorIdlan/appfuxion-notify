@@ -1,0 +1,149 @@
+@import 'tailwindcss/utilities.css' source(none);
+@import '../../../design/tokens.css';
+@import '../../../design/theme.css';
+
+@source '../index.html';
+@source './**/*.{ts,tsx}';
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--border);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body,
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  figure,
+  blockquote,
+  dl,
+  dd {
+    margin: 0;
+  }
+
+  ul,
+  ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  img,
+  svg,
+  video,
+  canvas {
+    display: block;
+    max-width: 100%;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    margin: 0;
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    padding: 0;
+    background: none;
+    cursor: pointer;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  html[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme='light']) {
+      color-scheme: dark;
+    }
+  }
+
+  body {
+    @apply bg-surface font-sans text-body text-ink antialiased;
+    min-height: 100dvh;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    @apply bg-accent-surface text-ink;
+  }
+}
+
+@layer components {
+  .skip-link {
+    @apply absolute left-4 top-4 -translate-y-24 rounded-md bg-accent px-4 py-2 text-body-strong text-accent-ink no-underline shadow-raised transition-transform;
+    transition-duration: var(--duration-fast);
+  }
+
+  .skip-link:focus-visible {
+    @apply translate-y-0;
+  }
+
+  .icon {
+    display: inline-block;
+    inline-size: var(--icon-size, 1.25rem);
+    block-size: var(--icon-size, 1.25rem);
+    flex: none;
+  }
+
+  .icon-sm {
+    --icon-size: 1rem;
+  }
+
+  .pill {
+    @apply inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-medium;
+  }
+
+  .pill[data-tone='neutral'] {
+    @apply border-border bg-surface-sunken text-ink-muted;
+  }
+
+  .pill[data-tone='success'] {
+    @apply border-success bg-success-surface text-success-ink;
+  }
+
+  .pill[data-tone='warning'] {
+    @apply border-warning bg-warning-surface text-warning-ink;
+  }
+
+  .pill[data-tone='danger'] {
+    @apply border-danger bg-danger-surface text-danger-ink;
+  }
+
+  .pill[data-tone='info'] {
+    @apply border-info bg-info-surface text-info-ink;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

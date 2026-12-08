@@ -2,7 +2,7 @@
 .opencode/playbook.local.md
 .opencode/opencode.jsonc
 
-# OpenKnowledge — dev's private knowledge-base tooling, not part of the deliverable
+# OpenKnowledge - dev's private knowledge-base tooling, not part of the deliverable
 .ok/
 .okignore
 
@@ -15,6 +15,7 @@
 .superpowers/
 .scratchpad/
 .worktrees/
+.playwright-mcp/
 
 # OS
 .DS_Store
@@ -27,6 +28,11 @@ build/
 coverage/
 .next/
 *.log
+*.tsbuildinfo
+
+# Test and tool output
+test-results/
+playwright-report/
 
 # Env (keep the example)
 .env
