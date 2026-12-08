@@ -54,7 +54,7 @@ export function App() {
               <Icon name="logo" />
             </span>
             <div className="leading-tight">
-              <p className="text-body-strong">Appfuxion Notify</p>
+              <p className="text-body-strong">Notify</p>
               <p className="text-caption text-ink-muted">Operations</p>
             </div>
           </div>
@@ -160,7 +160,7 @@ export function App() {
 
       <footer className="border-t border-border bg-surface">
         <div className="mx-auto flex w-full max-w-page flex-wrap items-center justify-between gap-2 px-4 py-4 text-caption text-ink-subtle sm:px-6">
-          <span>Appfuxion Notify</span>
+          <span>Notify</span>
           <span>Built for operations teams</span>
         </div>
       </footer>
