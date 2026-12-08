@@ -30,7 +30,11 @@ test('committed CSS matches tokens.json', () => {
 
   for (const [fileName, content] of Object.entries(generated)) {
     const committed = readFileSync(new URL(`./${fileName}`, import.meta.url), 'utf8');
-    assert.equal(committed, content, `design/${fileName} is stale. Run: npm run design:tokens`);
+    assert.equal(
+      committed.replaceAll('\r\n', '\n'),
+      content,
+      `design/${fileName} is stale. Run: npm run design:tokens`,
+    );
   }
 });
 
