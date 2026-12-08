@@ -110,11 +110,14 @@ All tables carry `tenant_id` and are indexed on `(tenant_id, status)`.
 
 ## Epics (backlog)
 
+Built design-first: the system design (Part 5) runs right after the scaffold so the build follows the architecture, and the engineering notes (Part 0) are written last, after everything else.
+
 1. **Foundation & CI** — monorepo scaffold (NestJS API + React web), migrations, local docker-compose, baseline CI.
-2. **Campaign Service API** — Part 3 APIs + data model + CSV streaming + tenant scoping.
-3. **Notification Delivery Engine** — async queue, simulated providers, retry/backoff, idempotency, rate limiting, structured logging.
-4. **Business Rules Engine** — suppression, quiet hours, masking, credit check, dedup (rule engine).
-5. **Operations Dashboard** — Part 1 frontend (create campaign, list, detail, live updates).
-6. **Scaling & Throughput** — Part 4 (2M recipients, queue/partitioning, back-pressure, benchmark).
-7. **System Design & Engineering Notes** — Part 5 diagram + Word doc, Part 0 `ENGINEERING_NOTES.md`.
+2. **System Design** — Part 5: architecture diagram (OpenDesign) + Word doc. Runs early as the blueprint.
+3. **Campaign Service API** — Part 3 APIs + data model + CSV streaming + tenant scoping.
+4. **Notification Delivery Engine** — async queue, simulated providers, retry/backoff, idempotency, rate limiting, structured logging.
+5. **Business Rules Engine** — suppression, quiet hours, masking, credit check, dedup (rule engine).
+6. **Operations Dashboard** — Part 1 frontend (create campaign, list, detail, live updates).
+7. **Scaling & Throughput** — Part 4 (2M recipients, queue/partitioning, back-pressure, benchmark).
 8. **DevOps & Delivery** — Part 6 Docker/compose/CI + smoke test + submission polish.
+9. **Engineering Notes (Part 0)** — `ENGINEERING_NOTES.md`, written last, reflects the whole build.

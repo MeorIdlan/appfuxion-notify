@@ -8,6 +8,7 @@ Applies to any task that changes what a user sees: pages, components, styling, l
 
 ### Order of work
 
+0. **If no design system exists yet** (no `design/README.md`), begin the design flow in Open Design first — create the design system and screen mockups there before building any screen.
 1. **Read the design system already in the repo** (`design/README.md`, its tokens, components and screen mockups) and follow it. Run `ui-ux-pro-max` only for decisions the system does not already answer, and never invent a second design system for a screen that already has a mockup.
 2. **Write a short brief before code**: the one primary action, the top three information priorities, and what is deliberately left out.
 3. **Build with the repo's components and tokens.** Every utility comes from the generated theme and every value traces to a token: no hard-coded colour, length or font, and no arbitrary utility (`bg-[#fff]`, `p-[13px]`). Reach for a shadcn registry component before writing one by hand, then restyle it to the tokens.
