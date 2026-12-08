@@ -195,6 +195,50 @@ Errors share one shape; a CSV problem carries the line and field:
 
 `400` malformed metadata, header or row · `404` unknown tenant · `413` file above the cap.
 
+### List campaigns
+
+`GET /campaigns` returns one page of the calling tenant's campaigns, newest first, with a page
+envelope. The rows and the total come from one database snapshot, so the footer never disagrees with
+the table.
+
+| Query      | Default | Notes                                                            |
+| ---------- | ------- | ---------------------------------------------------------------- |
+| `page`     | `1`     | 1-based; past the end returns an empty `data` and the real total |
+| `pageSize` | `20`    | Clamped to 100                                                   |
+| `status`   | —       | `SCHEDULED`, `RUNNING`, `COMPLETED`, `FAILED`                    |
+| `channel`  | —       | `EMAIL`, `SMS`, `PUSH`                                           |
+| `search`   | —       | Case-insensitive substring of the campaign name                  |
+| `order`    | `desc`  | `asc` or `desc` by creation time                                 |
+
+```bash
+curl -s 'http://localhost:3000/campaigns?status=RUNNING&page=2&pageSize=25' \
+  -H 'x-tenant-id: acme-airlines'
+```
+
+```json
+{
+  "data": [
+    {
+      "id": "5d0e…",
+      "name": "Winter sale",
+      "channel": "EMAIL",
+      "status": "RUNNING",
+      "totalRecipients": 1840,
+      "sentCount": 1200,
+      "failedCount": 14,
+      "createdAt": "2026-12-08T15:00:00.000Z"
+    }
+  ],
+  "page": 2,
+  "pageSize": 25,
+  "total": 61,
+  "totalPages": 3
+}
+```
+
+An unknown `status`/`channel`, a page below 1 or a malformed `order` is a `400`; an unknown tenant is
+a `404`.
+
 ## Environment
 
 Copy `.env.example` to `.env` and adjust if needed. The API reads:

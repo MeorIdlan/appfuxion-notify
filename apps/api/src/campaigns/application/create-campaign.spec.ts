@@ -6,6 +6,7 @@ import type { Campaign } from '../domain/campaign.js';
 import { TenantId } from '../domain/tenant-id.js';
 import { CsvRecipientParser } from '../infrastructure/csv-recipient-parser.js';
 import { CreateCampaign, type CreateCampaignCommand } from './create-campaign.js';
+import type { CampaignPageResult } from './campaign-page.js';
 import { CampaignRepository, type BatchWriteResult } from './ports.js';
 
 const tenantId = TenantId.create('6b17db32-f358-45c1-8a4f-0d5c3c5f0f11');
@@ -38,6 +39,10 @@ class FakeRepository extends CampaignRepository {
   discard(campaignId: string): Promise<void> {
     this.discarded.push(campaignId);
     return Promise.resolve();
+  }
+
+  findPage(): Promise<CampaignPageResult> {
+    return Promise.resolve({ items: [], total: 0 });
   }
 }
 

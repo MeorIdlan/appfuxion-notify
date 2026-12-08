@@ -1,6 +1,7 @@
 import type { Campaign } from '../domain/campaign.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
 import type { TenantId } from '../domain/tenant-id.js';
+import type { CampaignPageQuery, CampaignPageResult } from './campaign-page.js';
 
 export interface BatchWriteResult {
   recipients: number;
@@ -16,6 +17,7 @@ export abstract class CampaignRepository {
   abstract appendBatch(campaign: Campaign, rows: RecipientRow[]): Promise<BatchWriteResult>;
   abstract finish(campaign: Campaign): Promise<void>;
   abstract discard(campaignId: string): Promise<void>;
+  abstract findPage(query: CampaignPageQuery): Promise<CampaignPageResult>;
 }
 
 /** Resolves the tenant a request acts for (the interim seam for the OIDC claim). */

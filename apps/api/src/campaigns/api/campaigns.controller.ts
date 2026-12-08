@@ -2,28 +2,45 @@ import { randomUUID } from 'node:crypto';
 
 import {
   Controller,
+  Get,
   Headers,
   HttpCode,
   HttpStatus,
   Post,
+  Query,
   Req,
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
 
+import type { CampaignPage } from '../application/campaign-page.js';
 import { CreateCampaign } from '../application/create-campaign.js';
-import { CampaignSnapshot } from '../domain/campaign.js';
+import { ListCampaigns } from '../application/list-campaigns.js';
+import type { CampaignSnapshot } from '../domain/campaign.js';
 import { TenantId } from '../domain/tenant-id.js';
 import { CampaignExceptionFilter } from './campaign-exception.filter.js';
 import { readCampaignUpload } from './campaign-multipart.js';
+import { parseListCampaignsQuery } from './list-campaigns-query.js';
 import { Tenant, TenantGuard } from './tenant-context.js';
 
 @Controller('campaigns')
 @UseGuards(TenantGuard)
 @UseFilters(CampaignExceptionFilter)
 export class CampaignsController {
-  constructor(private readonly createCampaign: CreateCampaign) {}
+  constructor(
+    private readonly createCampaign: CreateCampaign,
+    private readonly listCampaigns: ListCampaigns,
+  ) {}
+
+  /** One tenant's campaigns, filtered and paginated (FR-8). */
+  @Get()
+  async list(
+    @Tenant() tenantId: TenantId,
+    @Query() query: Record<string, unknown>,
+  ): Promise<CampaignPage> {
+    return this.listCampaigns.execute({ tenantId, ...parseListCampaignsQuery(query) });
+  }
 
   /**
    * 202 as soon as every row is stored and a job exists for each: delivery happens

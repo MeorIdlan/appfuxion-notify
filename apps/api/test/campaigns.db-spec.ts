@@ -321,3 +321,197 @@ describe('POST /campaigns', () => {
     expect((response.body as { message: string }).message).toMatch(/at least one recipient/);
   });
 });
+
+describe('CampaignRepository.findPage', () => {
+  async function seedCampaigns(tenantId: TenantId, count: number, offset = 0) {
+    const channels = ['EMAIL', 'SMS', 'PUSH'] as const;
+    const statuses = ['SCHEDULED', 'RUNNING', 'COMPLETED', 'FAILED'] as const;
+
+    for (let index = 0; index < count; index += 1) {
+      const n = offset + index;
+      await prisma.campaign.create({
+        data: {
+          tenantId: tenantId.value,
+          name: n % 5 === 0 ? `Winter sale ${n}` : `Campaign ${n}`,
+          channel: channels[n % channels.length] ?? 'EMAIL',
+          template: 'Hello',
+          status: statuses[n % statuses.length] ?? 'SCHEDULED',
+          totalRecipients: n,
+          createdAt: new Date(Date.UTC(2026, 0, 1, 0, n)),
+        },
+      });
+    }
+  }
+
+  const base = { page: 1, pageSize: 20, order: 'desc' as const };
+
+  it("returns one tenant's campaigns newest first with the real total", async () => {
+    const tenantId = await seedTenant('acme');
+    await seedCampaigns(tenantId, 25);
+
+    const page = await repository.findPage({ ...base, tenantId });
+
+    expect(page.total).toBe(25);
+    expect(page.items).toHaveLength(20);
+    expect(page.items[0]?.name).toBe('Campaign 24');
+    expect(page.items.every((item) => item.tenantId === tenantId.value)).toBe(true);
+  });
+
+  it('pages without overlap and returns an empty page past the end', async () => {
+    const tenantId = await seedTenant('acme');
+    await seedCampaigns(tenantId, 25);
+
+    const first = await repository.findPage({ ...base, tenantId, page: 1 });
+    const second = await repository.findPage({ ...base, tenantId, page: 2 });
+    const past = await repository.findPage({ ...base, tenantId, page: 3 });
+
+    expect(second.items).toHaveLength(5);
+    expect(second.items.map((item) => item.id)).not.toEqual(
+      expect.arrayContaining(first.items.map((item) => item.id)),
+    );
+    expect(past).toEqual({ items: [], total: 25 });
+  });
+
+  it('orders oldest first when asked', async () => {
+    const tenantId = await seedTenant('acme');
+    await seedCampaigns(tenantId, 3);
+
+    const page = await repository.findPage({ ...base, tenantId, order: 'asc' });
+
+    expect(page.items.map((item) => item.name)).toEqual([
+      'Winter sale 0',
+      'Campaign 1',
+      'Campaign 2',
+    ]);
+  });
+
+  it('filters by status, channel and a case-insensitive name search', async () => {
+    const tenantId = await seedTenant('acme');
+    await seedCampaigns(tenantId, 20);
+
+    const running = await repository.findPage({ ...base, tenantId, status: 'RUNNING' });
+    const sms = await repository.findPage({ ...base, tenantId, channel: 'SMS' });
+    const sale = await repository.findPage({ ...base, tenantId, search: 'WINTER' });
+
+    expect(running.total).toBe(5);
+    expect(running.items.every((item) => item.status === 'RUNNING')).toBe(true);
+    expect(sms.total).toBe(7);
+    expect(sale.total).toBe(4);
+    expect(sale.items.every((item) => item.name.startsWith('Winter sale'))).toBe(true);
+  });
+
+  it("never returns another tenant's campaigns", async () => {
+    const acme = await seedTenant('acme');
+    const northwind = await seedTenant('northwind');
+    await seedCampaigns(acme, 5);
+    await seedCampaigns(northwind, 3, 100);
+
+    const page = await repository.findPage({ ...base, tenantId: northwind });
+
+    expect(page.total).toBe(3);
+    expect(page.items.every((item) => item.tenantId === northwind.value)).toBe(true);
+    expect(page.items.map((item) => item.name)).toEqual([
+      'Campaign 102',
+      'Campaign 101',
+      'Winter sale 100',
+    ]);
+  });
+});
+
+describe('GET /campaigns', () => {
+  let app: INestApplication<App>;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  async function seedCampaign(tenantSlug: string, name: string, status: string, channel: string) {
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: tenantSlug } });
+    return prisma.campaign.create({
+      data: {
+        tenantId: tenant.id,
+        name,
+        status: status as 'SCHEDULED',
+        channel: channel as 'EMAIL',
+        template: 'Hello',
+        totalRecipients: 1,
+      },
+    });
+  }
+
+  it('returns the page envelope for the calling tenant', async () => {
+    await seedTenant('acme');
+    await seedTenant('northwind');
+    await seedCampaign('acme', 'Acme winter', 'SCHEDULED', 'EMAIL');
+    await seedCampaign('acme', 'Acme spring', 'RUNNING', 'SMS');
+    await seedCampaign('northwind', 'Northwind only', 'SCHEDULED', 'PUSH');
+
+    const response = await request(app.getHttpServer())
+      .get('/campaigns?pageSize=5')
+      .set('x-tenant-id', 'acme')
+      .expect(200);
+
+    const body = response.body as {
+      data: { name: string; tenantId: string }[];
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+    };
+
+    expect(body).toMatchObject({ page: 1, pageSize: 5, total: 2, totalPages: 1 });
+    expect(body.data.map((campaign) => campaign.name)).toEqual(['Acme spring', 'Acme winter']);
+  });
+
+  it('applies the filters from the query string', async () => {
+    await seedTenant('acme');
+    await seedCampaign('acme', 'Winter sale', 'SCHEDULED', 'EMAIL');
+    await seedCampaign('acme', 'Summer sale', 'RUNNING', 'SMS');
+
+    const response = await request(app.getHttpServer())
+      .get('/campaigns?status=RUNNING&search=summer')
+      .set('x-tenant-id', 'acme')
+      .expect(200);
+
+    const body = response.body as { data: { name: string }[]; total: number };
+
+    expect(body.total).toBe(1);
+    expect(body.data[0]?.name).toBe('Summer sale');
+  });
+
+  it('clamps a page size above the cap', async () => {
+    await seedTenant('acme');
+
+    const response = await request(app.getHttpServer())
+      .get('/campaigns?pageSize=5000')
+      .set('x-tenant-id', 'acme')
+      .expect(200);
+
+    expect((response.body as { pageSize: number }).pageSize).toBe(100);
+  });
+
+  it('rejects an unknown status and a page below one', async () => {
+    await seedTenant('acme');
+
+    await request(app.getHttpServer())
+      .get('/campaigns?status=DRAFT')
+      .set('x-tenant-id', 'acme')
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .get('/campaigns?page=0')
+      .set('x-tenant-id', 'acme')
+      .expect(400);
+  });
+
+  it('answers 404 for an unknown tenant and 400 without the header', async () => {
+    await request(app.getHttpServer()).get('/campaigns').set('x-tenant-id', 'ghost').expect(404);
+    await request(app.getHttpServer()).get('/campaigns').expect(400);
+  });
+});

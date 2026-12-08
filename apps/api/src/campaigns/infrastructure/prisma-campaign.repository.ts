@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
+import type { CampaignStatus } from '@appfuxion/shared';
 
 import { PrismaService } from '../../database/prisma.service.js';
-import type { Campaign } from '../domain/campaign.js';
+import type { Campaign, CampaignSnapshot } from '../domain/campaign.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
+import type { CampaignPageQuery, CampaignPageResult } from '../application/campaign-page.js';
 import { CampaignRepository, type BatchWriteResult } from '../application/ports.js';
 
 /**
@@ -97,4 +99,57 @@ export class PrismaCampaignRepository extends CampaignRepository {
     // Cascades to recipients, jobs and attempts; a no-op if the campaign never landed.
     await this.prisma.campaign.deleteMany({ where: { id: campaignId } });
   }
+
+  async findPage(query: CampaignPageQuery): Promise<CampaignPageResult> {
+    const where = {
+      tenantId: query.tenantId.value,
+      ...(query.status === undefined ? {} : { status: query.status }),
+      ...(query.channel === undefined ? {} : { channel: query.channel }),
+      ...(query.search === undefined
+        ? {}
+        : { name: { contains: query.search, mode: 'insensitive' as const } }),
+    };
+
+    // Rows and total come from one snapshot, so the dashboard never renders a page count
+    // that disagrees with the rows it just received.
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.campaign.findMany({
+        where,
+        orderBy: [{ createdAt: query.order }, { id: 'asc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.prisma.campaign.count({ where }),
+    ]);
+
+    return { items: rows.map(toSnapshot), total };
+  }
+}
+
+function toSnapshot(row: {
+  id: string;
+  tenantId: string;
+  name: string;
+  channel: string;
+  template: string;
+  scheduleTime: Date | null;
+  status: string;
+  totalRecipients: number;
+  sentCount: number;
+  failedCount: number;
+  createdAt: Date;
+}): CampaignSnapshot {
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    name: row.name,
+    channel: row.channel as CampaignSnapshot['channel'],
+    template: row.template,
+    scheduleTime: row.scheduleTime,
+    status: row.status as CampaignStatus,
+    totalRecipients: row.totalRecipients,
+    sentCount: row.sentCount,
+    failedCount: row.failedCount,
+    createdAt: row.createdAt,
+  };
 }
