@@ -14,7 +14,9 @@ import { TenantId } from '../src/shared/domain/tenant-id.js';
 import { PrismaTenantDirectory } from '../src/shared/infrastructure/prisma-tenant.directory.js';
 import { RuleEngine } from '../src/rules/domain/rule.js';
 import type { RuleDecision } from '../src/rules/domain/rule.js';
-import type { NotificationRuleContext } from '../src/rules/domain/contexts.js';
+import type { CampaignRuleContext, NotificationRuleContext } from '../src/rules/domain/contexts.js';
+import { CreditCheckRule } from '../src/rules/domain/credit-check.rule.js';
+import { PrismaQuotaStore } from '../src/rules/infrastructure/prisma-quota.store.js';
 import { CsvRecipientParser } from '../src/campaigns/infrastructure/csv-recipient-parser.js';
 import { PrismaCampaignRepository } from '../src/campaigns/infrastructure/prisma-campaign.repository.js';
 import { AppModule } from '../src/app.module.js';
@@ -216,6 +218,8 @@ describe('CreateCampaign against Postgres', () => {
       new InstrumentedRepository(prisma),
       new CsvRecipientParser(),
       new PrismaTenantDirectory(prisma),
+      new PrismaQuotaStore(prisma),
+      new RuleEngine<CampaignRuleContext>([new CreditCheckRule()]),
       new RuleEngine<NotificationRuleContext>([]),
     );
 
@@ -1069,6 +1073,8 @@ describe('transactional outbox', () => {
       new PrismaCampaignRepository(prisma),
       new CsvRecipientParser(),
       new PrismaTenantDirectory(prisma),
+      new PrismaQuotaStore(prisma),
+      new RuleEngine<CampaignRuleContext>([new CreditCheckRule()]),
       new RuleEngine<NotificationRuleContext>([]),
     );
 

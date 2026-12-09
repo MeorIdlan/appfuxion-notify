@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import type { Campaign } from '../domain/campaign.js';
 import { TenantId } from '../../shared/domain/tenant-id.js';
 import { TenantDirectory } from '../../shared/application/tenant-directory.js';
-import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
+import type { CampaignRuleContext, NotificationRuleContext } from '../../rules/domain/contexts.js';
+import { CreditCheckRule } from '../../rules/domain/credit-check.rule.js';
+import { QuotaStore, type TenantQuota } from '../../rules/application/quota.store.js';
 import { RuleEngine, type Rule, type RuleDecision } from '../../rules/domain/rule.js';
 import { CsvRecipientParser } from '../infrastructure/csv-recipient-parser.js';
 import { CreateCampaign, type CreateCampaignCommand } from './create-campaign.js';
@@ -89,11 +91,28 @@ class FakeTenants extends TenantDirectory {
   }
 }
 
-function useCase(repository: FakeRepository, rules: Rule<NotificationRuleContext>[] = []) {
+class FakeQuota extends QuotaStore {
+  quota: TenantQuota = { monthlyMessageLimit: 0, remainingCredits: 0, usedThisMonth: 0 };
+  reads = 0;
+
+  read(): Promise<TenantQuota> {
+    this.reads += 1;
+    return Promise.resolve(this.quota);
+  }
+}
+
+function useCase(
+  repository: FakeRepository,
+  rules: Rule<NotificationRuleContext>[] = [],
+  campaignRules: Rule<CampaignRuleContext>[] = [],
+  quota = new FakeQuota(),
+) {
   return new CreateCampaign(
     repository,
     new CsvRecipientParser(),
     new FakeTenants(),
+    quota,
+    new RuleEngine<CampaignRuleContext>(campaignRules),
     new RuleEngine<NotificationRuleContext>(rules),
   );
 }
@@ -297,5 +316,48 @@ describe('CreateCampaign', () => {
       ),
     ).rejects.toThrow(/transactional/);
     expect(repository.created).toHaveLength(0);
+  });
+
+  it('refuses an exhausted tenant before creating the campaign', async () => {
+    const repository = new FakeRepository();
+    const quota = new FakeQuota();
+    quota.quota = { monthlyMessageLimit: 5, remainingCredits: 0, usedThisMonth: 5 };
+
+    await expect(
+      useCase(repository, [], [new CreditCheckRule()], quota).execute(
+        command(['r1,p1@example.com,']),
+      ),
+    ).rejects.toThrow(/no message quota left/);
+    expect(repository.created).toHaveLength(0);
+    expect(repository.discarded).toEqual([]);
+  });
+
+  it('refuses a batch that would grow past the remaining quota', async () => {
+    const repository = new FakeRepository();
+    const quota = new FakeQuota();
+    quota.quota = { monthlyMessageLimit: 2, remainingCredits: 0, usedThisMonth: 0 };
+
+    await expect(
+      useCase(repository, [], [new CreditCheckRule()], quota).execute(
+        command(['r1,p1@example.com,', 'r2,p2@example.com,', 'r3,p3@example.com,']),
+      ),
+    ).rejects.toThrow(/needs 3 messages but only 2 remain/);
+    expect(repository.created).toHaveLength(1);
+    expect(repository.discarded).toEqual([repository.created[0]?.id]);
+    expect(repository.finished).toBeNull();
+  });
+
+  it('accepts an upload that exactly fills the quota and reads it once', async () => {
+    const repository = new FakeRepository();
+    const quota = new FakeQuota();
+    quota.quota = { monthlyMessageLimit: 2, remainingCredits: 0, usedThisMonth: 0 };
+
+    const snapshot = await useCase(repository, [], [new CreditCheckRule()], quota).execute(
+      command(['r1,p1@example.com,', 'r2,p2@example.com,']),
+    );
+
+    expect(snapshot.totalRecipients).toBe(2);
+    expect(quota.reads).toBe(1);
+    expect(repository.finished).not.toBeNull();
   });
 });

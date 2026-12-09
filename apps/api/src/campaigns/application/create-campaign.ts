@@ -7,10 +7,16 @@ import { DomainValidationError } from '../../shared/domain/errors.js';
 import type { TenantId } from '../../shared/domain/tenant-id.js';
 import { TenantDirectory } from '../../shared/application/tenant-directory.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
-import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
+import type { CampaignRuleContext, NotificationRuleContext } from '../../rules/domain/contexts.js';
 import { RuleEngine, type RuleDecision } from '../../rules/domain/rule.js';
-import { NOTIFICATION_RULE_ENGINE } from '../../rules/rules.module.js';
+import { CAMPAIGN_RULE_ENGINE, NOTIFICATION_RULE_ENGINE } from '../../rules/rules.module.js';
+import {
+  QuotaStore,
+  remainingMessages,
+  startOfMonth,
+} from '../../rules/application/quota.store.js';
 import { CsvRecipientParser, CsvValidationError } from '../infrastructure/csv-recipient-parser.js';
+import { CampaignQuotaExceeded } from './campaign-quota-exceeded.js';
 import { CampaignRepository } from './ports.js';
 
 export interface CampaignMetadata {
@@ -44,15 +50,27 @@ export class CreateCampaign {
     private readonly campaigns: CampaignRepository,
     private readonly parser: CsvRecipientParser,
     private readonly tenants: TenantDirectory,
+    private readonly quotas: QuotaStore,
+    @Inject(CAMPAIGN_RULE_ENGINE)
+    private readonly campaignRules: RuleEngine<CampaignRuleContext>,
     @Inject(NOTIFICATION_RULE_ENGINE)
     private readonly notificationRules: RuleEngine<NotificationRuleContext>,
   ) {}
 
   async execute(command: CreateCampaignCommand): Promise<CampaignSnapshot> {
     const startedAt = Date.now();
+    const now = new Date();
     // FR-26 measures quiet hours in the recipient's zone; a row without one inherits the
     // tenant's, resolved once per upload rather than one lookup per row.
     const timezone = await this.tenants.findTimezone(command.tenantId);
+    // FR-28: the package is read once, and every batch is checked against it. A tenant with
+    // nothing left is refused before the campaign row exists.
+    const remaining = remainingMessages(
+      await this.quotas.read(command.tenantId.value, startOfMonth(now)),
+    );
+
+    await this.assertWithinQuota(command.tenantId, null, 0, remaining, now);
+
     const campaign = Campaign.create({
       tenantId: command.tenantId,
       name: command.metadata.name,
@@ -60,6 +78,7 @@ export class CreateCampaign {
       template: command.metadata.template,
       scheduleTime: parseScheduleTime(command.metadata.scheduleTime),
       transactional: parseTransactional(command.metadata.transactional),
+      now,
     });
 
     await this.campaigns.create(campaign);
@@ -70,6 +89,14 @@ export class CreateCampaign {
       for await (const batch of this.parser.readBatches(command.csv, campaign.channel)) {
         const recipients = batch.map((row) => row.withDefaultTimezone(timezone ?? 'UTC'));
         rows += recipients.length;
+
+        await this.assertWithinQuota(
+          command.tenantId,
+          campaign.id,
+          campaign.totalRecipients + recipients.length,
+          remaining,
+          now,
+        );
 
         // The same engine the worker runs, at the moment FR-25 needs it: before the job is
         // written, so an opted-out recipient is stored SKIPPED and can never be leased.
@@ -141,8 +168,35 @@ export class CreateCampaign {
     };
   }
 
-  /** One line per batch that a rule touched, so an ingest is diagnosable without the DB. */
-  private logDeclined(campaign: Campaign, decisions: readonly RuleDecision[]): void {
+  /**
+   * FR-28 at both moments it matters: before the row exists (so an exhausted tenant is
+   * refused without a campaign) and before each batch is written (so a stream cannot grow
+   * past the package mid-upload).
+   */
+  private async assertWithinQuota(
+    tenantId: TenantId,
+    campaignId: string | null,
+    requestedMessages: number,
+    remaining: number,
+    now: Date,
+  ): Promise<void> {
+    const decision = await this.campaignRules.evaluate({
+      tenantId: tenantId.value,
+      campaignId,
+      requestedMessages,
+      remainingMessages: remaining,
+      now,
+    });
+
+    if (decision.action === 'REJECT') {
+      throw new CampaignQuotaExceeded(decision.reason);
+    }
+  }
+
+  /** One line per batch that a rule touched, so an ingest is diagnosable without the DB. */ private logDeclined(
+    campaign: Campaign,
+    decisions: readonly RuleDecision[],
+  ): void {
     const declined = decisions.filter((decision) => decision.action !== 'ALLOW');
 
     if (declined.length === 0) {

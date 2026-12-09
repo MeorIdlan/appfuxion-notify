@@ -7,6 +7,9 @@ import type { CampaignRuleContext, NotificationRuleContext } from './domain/cont
 import { RuleEngine } from './domain/rule.js';
 import { SuppressionRule } from './domain/suppression.rule.js';
 import { QuietHoursRule } from './domain/quiet-hours.rule.js';
+import { CreditCheckRule } from './domain/credit-check.rule.js';
+import { QuotaStore } from './application/quota.store.js';
+import { PrismaQuotaStore } from './infrastructure/prisma-quota.store.js';
 import { SuppressionStore } from './application/suppression.store.js';
 import { Suppressions } from './application/suppressions.js';
 import { SuppressionsController } from './api/suppressions.controller.js';
@@ -28,7 +31,9 @@ export const CAMPAIGN_RULE_ENGINE = 'CAMPAIGN_RULE_ENGINE';
     Suppressions,
     SuppressionRule,
     QuietHoursRule,
+    CreditCheckRule,
     { provide: SuppressionStore, useClass: PrismaSuppressionStore },
+    { provide: QuotaStore, useClass: PrismaQuotaStore },
     { provide: TenantDirectory, useClass: PrismaTenantDirectory },
     TenantGuard,
     {
@@ -42,9 +47,11 @@ export const CAMPAIGN_RULE_ENGINE = 'CAMPAIGN_RULE_ENGINE';
     },
     {
       provide: CAMPAIGN_RULE_ENGINE,
-      useFactory: (): RuleEngine<CampaignRuleContext> => new RuleEngine<CampaignRuleContext>(),
+      useFactory: (credit: CreditCheckRule): RuleEngine<CampaignRuleContext> =>
+        new RuleEngine<CampaignRuleContext>([credit]),
+      inject: [CreditCheckRule],
     },
   ],
-  exports: [NOTIFICATION_RULE_ENGINE, CAMPAIGN_RULE_ENGINE],
+  exports: [NOTIFICATION_RULE_ENGINE, CAMPAIGN_RULE_ENGINE, QuotaStore],
 })
 export class RulesModule {}

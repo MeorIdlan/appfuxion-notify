@@ -33,5 +33,7 @@ export interface CampaignRuleContext {
   campaignId: string | null;
   /** Recipients this upload has accepted so far, including the batch being checked. */
   requestedMessages: number;
+  /** What the tenant may still create this period; infinite when no package is set. */
+  remainingMessages: number;
   now: Date;
 }

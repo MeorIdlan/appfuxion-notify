@@ -17,6 +17,7 @@ import {
   type RequeueOutcome,
 } from '../application/ports.js';
 import { appendEvents } from '../../shared/infrastructure/outbox-writer.js';
+import { CampaignQuotaExceeded } from '../application/campaign-quota-exceeded.js';
 
 /**
  * Prisma adapter for the campaign store. Every statement is written with the campaign's
@@ -134,6 +135,33 @@ export class PrismaCampaignRepository extends CampaignRepository {
           status: snapshot.status,
         },
       });
+
+      // FR-28: the campaign has been paid for. Only messages that will actually be sent are
+      // billable, and the conditional update makes the balance exact under concurrency: if
+      // another upload drained the credits first, this one is refused and rolled back whole.
+      const billable = await tx.notificationJob.count({
+        where: {
+          campaignId: snapshot.id,
+          status: { notIn: ['SKIPPED', 'DISCARDED'] },
+        },
+      });
+      const tenant = await tx.tenant.findUniqueOrThrow({
+        where: { id: snapshot.tenantId },
+        select: { remainingCredits: true },
+      });
+
+      if (tenant.remainingCredits > 0 && billable > 0) {
+        const reserved = await tx.tenant.updateMany({
+          where: { id: snapshot.tenantId, remainingCredits: { gte: billable } },
+          data: { remainingCredits: { decrement: billable } },
+        });
+
+        if (reserved.count === 0) {
+          throw new CampaignQuotaExceeded(
+            'the tenant credit balance ran out while the campaign was being ingested',
+          );
+        }
+      }
 
       await appendEvents(tx, campaign.pullEvents());
     });

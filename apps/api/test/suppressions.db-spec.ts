@@ -13,10 +13,12 @@ import { PrismaCampaignRepository } from '../src/campaigns/infrastructure/prisma
 import { PrismaService } from '../src/database/prisma.service.js';
 import { deliveryConfig } from '../src/delivery/delivery.config.js';
 import { PrismaDeliveryStore } from '../src/delivery/infrastructure/prisma-delivery.store.js';
-import type { NotificationRuleContext } from '../src/rules/domain/contexts.js';
+import type { CampaignRuleContext, NotificationRuleContext } from '../src/rules/domain/contexts.js';
 import { RuleEngine } from '../src/rules/domain/rule.js';
+import { CreditCheckRule } from '../src/rules/domain/credit-check.rule.js';
 import { SuppressionRule } from '../src/rules/domain/suppression.rule.js';
 import type { SuppressionEntry } from '../src/rules/application/suppression.store.js';
+import { PrismaQuotaStore } from '../src/rules/infrastructure/prisma-quota.store.js';
 import { PrismaSuppressionStore } from '../src/rules/infrastructure/prisma-suppression.store.js';
 import { TenantId } from '../src/shared/domain/tenant-id.js';
 import { PrismaTenantDirectory } from '../src/shared/infrastructure/prisma-tenant.directory.js';
@@ -43,6 +45,8 @@ function ingest() {
     new PrismaCampaignRepository(prisma),
     new CsvRecipientParser(),
     new PrismaTenantDirectory(prisma),
+    new PrismaQuotaStore(prisma),
+    new RuleEngine<CampaignRuleContext>([new CreditCheckRule()]),
     new RuleEngine<NotificationRuleContext>([new SuppressionRule(suppressions)]),
   );
 }
