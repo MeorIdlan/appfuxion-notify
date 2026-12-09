@@ -1,0 +1,193 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { Channel } from '@appfuxion/shared';
+
+import { PrismaService } from '../../database/prisma.service.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
+import { appendEvents } from '../../shared/infrastructure/outbox-writer.js';
+import { Notification } from '../domain/notification.js';
+import { DELIVERY_CONFIG, type DeliveryConfig } from '../delivery.config.js';
+import {
+  DeliveryStore,
+  type ClaimedDelivery,
+  type ProviderResult,
+  type QueuedDelivery,
+  type ProviderError,
+} from '../application/ports.js';
+
+interface LeasedRow {
+  id: string;
+  tenantId: string;
+  campaignId: string;
+  channel: Channel;
+  retryCount: number;
+}
+
+/**
+ * Postgres as the delivery system of record (FR-19). The feeder leases with one statement
+ * that skips rows another feeder is working on, and the worker claims with a conditional
+ * update, so neither needs a distributed lock to be safe.
+ */
+@Injectable()
+export class PrismaDeliveryStore extends DeliveryStore {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(DELIVERY_CONFIG) private readonly config: DeliveryConfig,
+  ) {
+    super();
+  }
+
+  override async leaseDueJobs(limit: number, now: Date): Promise<QueuedDelivery[]> {
+    const staleBefore = new Date(now.getTime() - this.config.leaseMs);
+
+    const rows = await this.prisma.$queryRaw<LeasedRow[]>`
+      UPDATE notification_jobs AS job
+      SET "enqueuedAt" = ${now}, "updatedAt" = now()
+      WHERE job.id IN (
+        SELECT id FROM notification_jobs
+        WHERE status = 'PENDING'
+          AND "scheduledAt" <= ${now}
+          AND ("enqueuedAt" IS NULL OR "enqueuedAt" < ${staleBefore})
+        ORDER BY "scheduledAt", id
+        LIMIT ${limit}::int
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING job.id, job."tenantId", job."campaignId", job.channel, job."retryCount"
+    `;
+
+    return rows.map((row) => ({
+      jobId: row.id,
+      tenantId: row.tenantId,
+      campaignId: row.campaignId,
+      channel: row.channel,
+      retryCount: row.retryCount,
+      correlationId: null,
+    }));
+  }
+
+  override async recoverStalled(now: Date, processingTimeoutMs: number): Promise<number> {
+    const staleBefore = new Date(now.getTime() - processingTimeoutMs);
+
+    return this.prisma.$executeRaw`
+      UPDATE notification_jobs
+      SET status = 'PENDING', "enqueuedAt" = NULL, "updatedAt" = now()
+      WHERE status = 'PROCESSING' AND "updatedAt" < ${staleBefore}
+    `;
+  }
+
+  override async releaseLease(jobIds: string[]): Promise<void> {
+    if (jobIds.length === 0) {
+      return;
+    }
+
+    await this.prisma.notificationJob.updateMany({
+      where: { id: { in: jobIds } },
+      data: { enqueuedAt: null },
+    });
+  }
+
+  override async claim(queued: QueuedDelivery): Promise<ClaimedDelivery | null> {
+    return this.prisma.$transaction(async (tx) => {
+      // The whole guarantee: only a PENDING row can become PROCESSING, and only once.
+      const claimed = await tx.notificationJob.updateMany({
+        where: { id: queued.jobId, tenantId: queued.tenantId, status: 'PENDING' },
+        data: { status: 'PROCESSING' },
+      });
+
+      if (claimed.count === 0) {
+        return null;
+      }
+
+      const job = await tx.notificationJob.findUniqueOrThrow({
+        where: { id: queued.jobId },
+        include: {
+          recipient: true,
+          campaign: { select: { name: true, template: true } },
+        },
+      });
+
+      return {
+        notification: Notification.rehydrate(
+          {
+            id: job.id,
+            tenantId: job.tenantId,
+            campaignId: job.campaignId,
+            recipientId: job.recipientId,
+            channel: job.channel,
+            status: job.status,
+            retryCount: job.retryCount,
+            scheduledAt: job.scheduledAt,
+            idempotencyKey: job.idempotencyKey,
+          },
+          TenantId.create(job.tenantId),
+        ),
+        jobId: job.id,
+        tenantId: job.tenantId,
+        campaignId: job.campaignId,
+        channel: job.channel,
+        attempt: job.retryCount + 1,
+        recipient: {
+          recipientId: job.recipient.recipientId,
+          email: job.recipient.email,
+          phone: job.recipient.phone,
+        },
+        campaignName: job.campaign.name,
+        template: job.campaign.template,
+        correlationId: null,
+      };
+    });
+  }
+
+  override async recordSent(claimed: ClaimedDelivery, result: ProviderResult): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.notificationJob.update({
+        where: { id: claimed.jobId },
+        data: { status: 'SENT' },
+      });
+
+      await tx.deliveryAttempt.create({
+        data: {
+          tenantId: claimed.tenantId,
+          jobId: claimed.jobId,
+          attempt: claimed.attempt,
+          provider: result.provider,
+          status: 'SUCCESS',
+          response: {
+            messageId: result.messageId,
+            acceptedAt: result.acceptedAt.toISOString(),
+          },
+        },
+      });
+
+      await appendEvents(tx, claimed.notification.pullEvents());
+    });
+  }
+
+  override async recordFailure(claimed: ClaimedDelivery, error: ProviderError): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.notificationJob.update({
+        where: { id: claimed.jobId },
+        data: {
+          status: 'FAILED',
+          retryCount: claimed.notification.currentRetryCount,
+          scheduledAt: claimed.notification.currentScheduledAt,
+        },
+      });
+
+      await tx.deliveryAttempt.create({
+        data: {
+          tenantId: claimed.tenantId,
+          jobId: claimed.jobId,
+          attempt: claimed.attempt,
+          provider: error.provider,
+          status: 'FAILURE',
+          response: {
+            reason: error.message,
+            retryable: error.retryable,
+          },
+        },
+      });
+
+      await appendEvents(tx, claimed.notification.pullEvents());
+    });
+  }
+}

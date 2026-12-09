@@ -1,0 +1,72 @@
+export const DELIVERY_CONFIG = 'DELIVERY_CONFIG';
+
+/**
+ * Delivery runtime settings (FR-13). Every knob has a safe default so the API boots
+ * without a broker; the worker is opt-in because a process that cannot reach RabbitMQ
+ * should still serve HTTP rather than fail to start.
+ */
+export interface DeliveryConfig {
+  /** Whether this process runs the feeder and the workers. */
+  enabled: boolean;
+  rabbitUrl: string;
+  /** Where the simulated providers listen; the worker calls them over HTTP (FR-11). */
+  providerBaseUrl: string;
+  providerTimeoutMs: number;
+  /** Jobs leased and published per feeder pass. */
+  feedBatchSize: number;
+  /** Pause between passes that found nothing (or less than a full batch). */
+  feedIntervalMs: number;
+  /** How long a job may sit in the broker before the feeder considers the lease lost. */
+  leaseMs: number;
+  /** A job stuck in PROCESSING past this age is returned to PENDING (a crashed worker). */
+  processingTimeoutMs: number;
+  /** In-flight messages per channel per process. */
+  prefetch: number;
+  /** Redis: shared token buckets and dedup keys (FR-16). */
+  redisUrl: string;
+}
+
+const DEFAULTS = {
+  enabled: false,
+  rabbitUrl: 'amqp://guest:guest@localhost:5672',
+  providerBaseUrl: 'http://localhost:3000',
+  providerTimeoutMs: 5_000,
+  feedBatchSize: 200,
+  feedIntervalMs: 1_000,
+  leaseMs: 60_000,
+  processingTimeoutMs: 300_000,
+  prefetch: 8,
+  redisUrl: 'redis://localhost:6379',
+} as const;
+
+export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryConfig {
+  return {
+    enabled: readBoolean(env.DELIVERY_WORKER_ENABLED, DEFAULTS.enabled),
+    rabbitUrl: env.RABBITMQ_URL?.trim() || DEFAULTS.rabbitUrl,
+    providerBaseUrl: (env.PROVIDER_BASE_URL?.trim() || DEFAULTS.providerBaseUrl).replace(/\/$/, ''),
+    providerTimeoutMs: readInteger(env.PROVIDER_TIMEOUT_MS, DEFAULTS.providerTimeoutMs),
+    feedBatchSize: readInteger(env.DELIVERY_FEED_BATCH, DEFAULTS.feedBatchSize),
+    feedIntervalMs: readInteger(env.DELIVERY_FEED_INTERVAL_MS, DEFAULTS.feedIntervalMs),
+    leaseMs: readInteger(env.DELIVERY_LEASE_MS, DEFAULTS.leaseMs),
+    processingTimeoutMs: readInteger(
+      env.DELIVERY_PROCESSING_TIMEOUT_MS,
+      DEFAULTS.processingTimeoutMs,
+    ),
+    prefetch: readInteger(env.DELIVERY_PREFETCH, DEFAULTS.prefetch),
+    redisUrl: env.REDIS_URL?.trim() || DEFAULTS.redisUrl,
+  };
+}
+
+function readBoolean(value: string | undefined, fallback: boolean): boolean {
+  if (value === undefined || value.trim() === '') {
+    return fallback;
+  }
+
+  return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+}
+
+function readInteger(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}

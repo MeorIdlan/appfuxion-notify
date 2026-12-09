@@ -116,6 +116,9 @@ model NotificationJob {
   status         NotificationStatus @default(PENDING)
   retryCount     Int                @default(0)
   scheduledAt    DateTime           @default(now()) @db.Timestamptz(3)
+  /// When the feeder handed this job to the broker. The lease makes a second feeder pass
+  /// skip work already in flight, and an expired lease is republished after a crash.
+  enqueuedAt     DateTime?          @db.Timestamptz(3)
   idempotencyKey String             @unique
   createdAt      DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime           @updatedAt @db.Timestamptz(3)

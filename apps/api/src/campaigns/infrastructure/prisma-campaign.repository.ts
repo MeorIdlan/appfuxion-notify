@@ -14,7 +14,7 @@ import {
   type BatchWriteResult,
   type RequeueOutcome,
 } from '../application/ports.js';
-import { appendEvents } from './outbox-writer.js';
+import { appendEvents } from '../../shared/infrastructure/outbox-writer.js';
 
 /**
  * Prisma adapter for the campaign store. Every statement is written with the campaign's
@@ -223,7 +223,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
 
       const requeued = await tx.notificationJob.updateMany({
         where: { campaignId, tenantId: tenantId.value, status: 'FAILED' },
-        data: { status: 'PENDING', retryCount: 0, scheduledAt: now },
+        data: { status: 'PENDING', retryCount: 0, scheduledAt: now, enqueuedAt: null },
       });
 
       const campaign = Campaign.rehydrate(toSnapshot(row));

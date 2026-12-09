@@ -1,0 +1,143 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import amqp, { type Channel, type ChannelModel, type GetMessage } from 'amqplib';
+import { CHANNELS } from '@appfuxion/shared';
+
+import type { DeliveryConfig } from '../src/delivery/delivery.config.js';
+import type { QueuedDelivery } from '../src/delivery/application/ports.js';
+import { RabbitDeliveryConsumer } from '../src/delivery/infrastructure/rabbit/rabbit-delivery.consumer.js';
+import { RabbitDeliveryQueue } from '../src/delivery/infrastructure/rabbit/rabbit-delivery.queue.js';
+import {
+  DELIVERY_DEAD_LETTER_QUEUE,
+  assertDeliveryTopology,
+  deliveryQueueName,
+} from '../src/delivery/infrastructure/rabbit/rabbit-topology.js';
+
+const config: DeliveryConfig = {
+  enabled: false,
+  rabbitUrl: process.env.RABBITMQ_URL ?? 'amqp://guest:guest@localhost:5672',
+  providerBaseUrl: 'http://unused',
+  providerTimeoutMs: 1_000,
+  feedBatchSize: 10,
+  feedIntervalMs: 1_000,
+  leaseMs: 60_000,
+  processingTimeoutMs: 300_000,
+  prefetch: 4,
+  redisUrl: 'redis://unused',
+};
+
+function job(id: string, channel: QueuedDelivery['channel']): QueuedDelivery {
+  return {
+    jobId: id,
+    tenantId: 'tenant-1',
+    campaignId: 'campaign-1',
+    channel,
+    retryCount: 0,
+    correlationId: null,
+  };
+}
+
+async function waitFor<T>(read: () => Promise<T | null> | T | null, timeoutMs = 5_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    const value = await read();
+
+    if (value !== null) {
+      return value;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+
+  throw new Error(`condition not met within ${timeoutMs} ms`);
+}
+
+describe('RabbitMQ delivery queues', () => {
+  let connection: ChannelModel;
+  let channel: Channel;
+  let queue: RabbitDeliveryQueue;
+
+  beforeAll(async () => {
+    connection = await amqp.connect(config.rabbitUrl);
+    channel = await connection.createChannel();
+    await assertDeliveryTopology(channel);
+    queue = new RabbitDeliveryQueue(config);
+  });
+
+  beforeEach(async () => {
+    for (const deliveryChannel of CHANNELS) {
+      await channel.purgeQueue(deliveryQueueName(deliveryChannel));
+    }
+
+    await channel.purgeQueue(DELIVERY_DEAD_LETTER_QUEUE);
+  });
+
+  afterAll(async () => {
+    await queue.close();
+    await channel.close();
+    await connection.close();
+  });
+
+  it('publishes with confirms and routes the job to its channel queue only', async () => {
+    await queue.publish([job('job-email', 'EMAIL')]);
+
+    const delivered = await waitFor(async () => {
+      const message = await channel.get(deliveryQueueName('EMAIL'));
+
+      return message === false ? null : message;
+    });
+
+    expect(JSON.parse(delivered.content.toString())).toMatchObject({
+      jobId: 'job-email',
+      channel: 'EMAIL',
+    });
+    expect(await channel.get(deliveryQueueName('SMS'))).toBe(false);
+    expect(await channel.get(deliveryQueueName('PUSH'))).toBe(false);
+
+    channel.ack(delivered);
+  });
+
+  it('dead-letters a refused message instead of losing it', async () => {
+    await queue.publish([job('job-sms', 'SMS')]);
+
+    const delivered = await waitFor(async () => {
+      const message = await channel.get(deliveryQueueName('SMS'));
+
+      return message === false ? null : message;
+    });
+
+    channel.nack(delivered, false, false);
+
+    const deadLettered = await waitFor(async () => {
+      const message: GetMessage | false = await channel.get(DELIVERY_DEAD_LETTER_QUEUE);
+
+      return message === false ? null : message;
+    });
+
+    expect(JSON.parse(deadLettered.content.toString())).toMatchObject({ jobId: 'job-sms' });
+    channel.ack(deadLettered);
+  });
+
+  it('delivers a published job to a consumer exactly once and acks it', async () => {
+    const consumer = new RabbitDeliveryConsumer(config);
+    const handled: string[] = [];
+
+    const consuming = consumer.consume((received) => {
+      handled.push(received.jobId);
+      return Promise.resolve();
+    });
+
+    try {
+      await queue.publish([job('job-push', 'PUSH')]);
+
+      await waitFor(() => (handled.includes('job-push') ? true : null));
+
+      const inspected = await channel.checkQueue(deliveryQueueName('PUSH'));
+      expect(inspected.messageCount).toBe(0);
+      expect(handled).toEqual(['job-push']);
+    } finally {
+      await consumer.close();
+      await consuming;
+    }
+  });
+});

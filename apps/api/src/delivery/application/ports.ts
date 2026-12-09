@@ -1,0 +1,114 @@
+import type { Channel } from '@appfuxion/shared';
+
+import type { Notification } from '../domain/notification.js';
+
+/**
+ * A job in the form it travels through the broker (FR-13). The queue carries identifiers
+ * only: Postgres is the system of record, so a lost or duplicated message is a retry, never
+ * a lost send and never a second one.
+ */
+export interface QueuedDelivery {
+  jobId: string;
+  tenantId: string;
+  campaignId: string;
+  channel: Channel;
+  retryCount: number;
+  correlationId: string | null;
+}
+
+/** A job a worker has claimed, with everything needed to render and send it. */
+export interface ClaimedDelivery {
+  notification: Notification;
+  jobId: string;
+  tenantId: string;
+  campaignId: string;
+  channel: Channel;
+  /** 1 for the first try, 2 for the first retry, ... */
+  attempt: number;
+  recipient: {
+    recipientId: string;
+    email: string | null;
+    phone: string | null;
+  };
+  campaignName: string;
+  template: string;
+  correlationId: string | null;
+}
+
+/** What the provider said. `messageId` is the provider's receipt, kept on the attempt row. */
+export interface ProviderResult {
+  messageId: string;
+  provider: string;
+  acceptedAt: Date;
+}
+
+/** A provider refusal. `retryable` decides between a retry and a terminal failure. */
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    readonly provider: string,
+  ) {
+    super(message);
+    this.name = 'ProviderError';
+  }
+}
+
+export interface ProviderRequest {
+  channel: Channel;
+  tenantId: string;
+  campaignId: string;
+  jobId: string;
+  attempt: number;
+  idempotencyKey: string;
+  correlationId: string | null;
+  recipient: { email: string | null; phone: string | null };
+  subject: string;
+  body: string;
+}
+
+/**
+ * The delivery store: the only place job state is read or written. `claim` is conditional
+ * on the row still being PENDING, so two workers racing on the same message cannot both
+ * send it (FR-15).
+ */
+export abstract class DeliveryStore {
+  /** Leases due work to the caller; a leased job is not leased again while the lease runs. */
+  abstract leaseDueJobs(limit: number, now: Date): Promise<QueuedDelivery[]>;
+
+  /**
+   * Returns jobs stuck in PROCESSING (a worker that died mid-call) to PENDING. Without
+   * this a crash would park the row until someone noticed, because the claim is
+   * conditional on PENDING and the redelivered message would be ignored.
+   */
+  abstract recoverStalled(now: Date, processingTimeoutMs: number): Promise<number>;
+
+  /** Hands work back after a failed publish so the next pass can retry it immediately. */
+  abstract releaseLease(jobIds: string[]): Promise<void>;
+
+  /** Claims one job for this worker; null when someone else already did. */
+  abstract claim(queued: QueuedDelivery): Promise<ClaimedDelivery | null>;
+
+  abstract recordSent(claimed: ClaimedDelivery, result: ProviderResult): Promise<void>;
+
+  abstract recordFailure(claimed: ClaimedDelivery, error: ProviderError): Promise<void>;
+}
+
+/** The broker, as the feeder and the workers see it. */
+export abstract class DeliveryQueue {
+  abstract publish(jobs: QueuedDelivery[]): Promise<void>;
+  abstract close(): Promise<void>;
+}
+
+export type DeliveryHandler = (job: QueuedDelivery) => Promise<void>;
+
+/** A consumer group per channel; `consume` resolves only when the connection is shut down. */
+export abstract class DeliveryConsumer {
+  abstract consume(handler: DeliveryHandler): Promise<void>;
+  abstract close(): Promise<void>;
+}
+
+/** The channel's provider adapter. One per channel keeps a broken provider contained. */
+export abstract class ProviderClient {
+  abstract send(request: ProviderRequest): Promise<ProviderResult>;
+}

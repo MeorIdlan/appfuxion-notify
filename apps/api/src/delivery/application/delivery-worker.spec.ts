@@ -1,0 +1,191 @@
+import { randomUUID } from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import { Notification } from '../domain/notification.js';
+import { TenantId } from '../../shared/domain/tenant-id.js';
+import { DeliveryWorker } from './delivery-worker.js';
+import {
+  DeliveryConsumer,
+  DeliveryStore,
+  ProviderClient,
+  ProviderError,
+  type ClaimedDelivery,
+  type DeliveryHandler,
+  type ProviderRequest,
+  type ProviderResult,
+  type QueuedDelivery,
+} from './ports.js';
+
+const queued: QueuedDelivery = {
+  jobId: 'job-1',
+  tenantId: randomUUID(),
+  campaignId: 'campaign-1',
+  channel: 'EMAIL',
+  retryCount: 0,
+  correlationId: null,
+};
+
+function claimedDelivery(): ClaimedDelivery {
+  return {
+    notification: Notification.rehydrate(
+      {
+        id: 'job-1',
+        tenantId: queued.tenantId,
+        campaignId: 'campaign-1',
+        recipientId: 'recipient-1',
+        channel: 'EMAIL',
+        status: 'PROCESSING',
+        retryCount: 0,
+        scheduledAt: new Date('2026-12-09T00:00:00Z'),
+        idempotencyKey: 'key-1',
+      },
+      TenantId.create(queued.tenantId),
+    ),
+    jobId: 'job-1',
+    tenantId: queued.tenantId,
+    campaignId: 'campaign-1',
+    channel: 'EMAIL',
+    attempt: 1,
+    recipient: { recipientId: 'r-42', email: 'r42@example.com', phone: null },
+    campaignName: 'Winter sale',
+    template: 'Hello {{recipientId}}',
+    correlationId: null,
+  };
+}
+
+class FakeStore extends DeliveryStore {
+  claimed: ClaimedDelivery | null = claimedDelivery();
+  sent: { claimed: ClaimedDelivery; result: ProviderResult }[] = [];
+  failures: { claimed: ClaimedDelivery; error: ProviderError }[] = [];
+  failRecordSent: Error | null = null;
+
+  claim(): Promise<ClaimedDelivery | null> {
+    return Promise.resolve(this.claimed);
+  }
+
+  recordSent(claimed: ClaimedDelivery, result: ProviderResult): Promise<void> {
+    if (this.failRecordSent !== null) {
+      return Promise.reject(this.failRecordSent);
+    }
+
+    this.sent.push({ claimed, result });
+    return Promise.resolve();
+  }
+
+  recordFailure(claimed: ClaimedDelivery, error: ProviderError): Promise<void> {
+    this.failures.push({ claimed, error });
+    return Promise.resolve();
+  }
+
+  leaseDueJobs(): Promise<QueuedDelivery[]> {
+    return Promise.resolve([]);
+  }
+
+  recoverStalled(): Promise<number> {
+    return Promise.resolve(0);
+  }
+
+  releaseLease(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+class FakeProvider extends ProviderClient {
+  readonly requests: ProviderRequest[] = [];
+  result: ProviderResult = { messageId: 'm-1', provider: 'email', acceptedAt: new Date() };
+  error: Error | null = null;
+
+  send(request: ProviderRequest): Promise<ProviderResult> {
+    this.requests.push(request);
+
+    return this.error === null ? Promise.resolve(this.result) : Promise.reject(this.error);
+  }
+}
+
+class FakeConsumer extends DeliveryConsumer {
+  handler: DeliveryHandler | null = null;
+
+  consume(handler: DeliveryHandler): Promise<void> {
+    this.handler = handler;
+    return Promise.resolve();
+  }
+
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+function build() {
+  const store = new FakeStore();
+  const provider = new FakeProvider();
+
+  return { worker: new DeliveryWorker(store, new FakeConsumer(), provider), store, provider };
+}
+
+describe('DeliveryWorker', () => {
+  it('renders the template and records a successful send', async () => {
+    const { worker, store, provider } = build();
+    const delivery = store.claimed;
+
+    await worker.handle(queued);
+
+    expect(provider.requests).toEqual([
+      expect.objectContaining({
+        channel: 'EMAIL',
+        subject: 'Winter sale',
+        body: 'Hello r-42',
+        idempotencyKey: 'key-1',
+        recipient: { email: 'r42@example.com', phone: null },
+      }),
+    ]);
+    expect(delivery?.notification.currentStatus).toBe('SENT');
+    expect(store.sent).toHaveLength(1);
+    expect(store.sent[0]?.result.messageId).toBe('m-1');
+    expect(store.failures).toEqual([]);
+  });
+
+  it('does nothing when another worker already claimed the job', async () => {
+    const { worker, store, provider } = build();
+    store.claimed = null;
+
+    await worker.handle(queued);
+
+    expect(provider.requests).toEqual([]);
+    expect(store.sent).toEqual([]);
+    expect(store.failures).toEqual([]);
+  });
+
+  it('records a provider refusal and keeps the reason on the aggregate', async () => {
+    const { worker, store, provider } = build();
+    provider.error = new ProviderError('provider responded 503', true, 'email');
+
+    await worker.handle(queued);
+
+    expect(store.claimed?.notification.currentStatus).toBe('FAILED');
+    expect(store.claimed?.notification.currentRetryCount).toBe(1);
+    expect(store.failures).toHaveLength(1);
+    expect(store.failures[0]?.error).toMatchObject({
+      message: 'provider responded 503',
+      retryable: true,
+    });
+    expect(store.sent).toEqual([]);
+  });
+
+  it('treats an unexpected error as a retryable provider failure', async () => {
+    const { worker, store, provider } = build();
+    provider.error = new Error('socket hang up');
+
+    await worker.handle(queued);
+
+    expect(store.failures[0]?.error.retryable).toBe(true);
+  });
+
+  it('propagates a persistence failure so the broker redelivers the message', async () => {
+    const { worker, store } = build();
+    store.failRecordSent = new Error('database is down');
+
+    await expect(worker.handle(queued)).rejects.toThrow('database is down');
+    expect(store.failures).toEqual([]);
+  });
+});

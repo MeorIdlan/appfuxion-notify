@@ -26,6 +26,23 @@ services:
       timeout: 3s
       retries: 10
 
+  rabbitmq:
+    image: docker.io/library/rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-notify}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-notify}
+    ports:
+      - '${RABBITMQ_PORT:-5672}:5672'
+      - '${RABBITMQ_MANAGEMENT_PORT:-15672}:15672'
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
   api:
     build:
       context: .
@@ -35,6 +52,9 @@ services:
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-notify}:${POSTGRES_PASSWORD:-notify}@postgres:5432/${POSTGRES_DB:-notify}?schema=public
       REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-notify}:${RABBITMQ_PASSWORD:-notify}@rabbitmq:5672
+      DELIVERY_WORKER_ENABLED: 'true'
+      PROVIDER_BASE_URL: http://localhost:3000
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8080}
       RUN_MIGRATIONS: 'true'
     ports:
@@ -43,6 +63,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/health/ready >/dev/null || exit 1']
@@ -68,3 +90,4 @@ services:
 
 volumes:
   postgres-data:
+  rabbitmq-data:
