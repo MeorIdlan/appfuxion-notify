@@ -15,6 +15,8 @@ export default tseslint.config(
       '**/coverage/**',
       '**/node_modules/**',
       '.scratchpad/**',
+      // Worktrees live inside the repo (AGENTS.md); their checkouts are not this tree's source.
+      '.worktrees/**',
       'design/tokens.css',
       'design/theme.css',
       'apps/api/src/generated/**',
