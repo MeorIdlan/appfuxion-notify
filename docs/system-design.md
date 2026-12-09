@@ -134,8 +134,9 @@ Two conclusions come out of that table, and they drive everything else:
 The requirement's largest case, stage by stage, with the numbers each stage actually sees.
 
 1. **Upload.** `POST /campaigns` receives a streamed multipart CSV. A parser reads it row by row; the
-   request never buffers the file. At roughly 20,000 rows a second for validation, two million rows
-   take **~100 seconds** of parsing, with flat memory.
+   request never buffers the file. The write path runs at **2.2–2.4 k rows/s** on a containerised
+   development host, so two million rows take **about 15 minutes** (`docs/scaling-benchmark.md`),
+   with flat memory.
 2. **Persist.** Rows are written in batches of 500 inside transactions that also append an outbox
    row: about **8,000 statements for 4M rows** (2M recipients + 2M jobs). That is a few minutes on a
    modest box and around a minute on a tuned primary. Campaign counters live on the campaign row, so

@@ -93,23 +93,25 @@ DATABASE_URL=postgresql://notify:notify@localhost:5432/notify npm run db:seed
 
 ## Scripts
 
-| Command                                       | What it does                                          |
-| --------------------------------------------- | ----------------------------------------------------- |
-| `npm run dev`                                 | API and web dev servers together                      |
-| `npm run dev:api`                             | API only, watch mode                                  |
-| `npm run dev:web`                             | Web only                                              |
-| `npm run build`                               | Build shared, then API, then web                      |
-| `npm start --workspace @appfuxion/api`        | Run the built API                                     |
-| `npm test`                                    | Design token tests + every workspace's tests          |
-| `npm run test:e2e --workspace @appfuxion/api` | API end-to-end tests                                  |
-| `npm run lint`                                | ESLint across the monorepo                            |
-| `npm run format:check`                        | Prettier check                                        |
-| `npm run typecheck`                           | TypeScript across every workspace                     |
-| `npm run design:tokens`                       | Regenerate `design/tokens.css` and `design/theme.css` |
-| `npm run db:migrate`                          | Create and apply a migration (development)            |
-| `npm run db:deploy`                           | Apply committed migrations (CI and environments)      |
-| `npm run db:seed`                             | Seed two development tenants                          |
-| `npm run db:test`                             | Database integration suite against a real Postgres    |
+| Command                                       | What it does                                                   |
+| --------------------------------------------- | -------------------------------------------------------------- |
+| `npm run dev`                                 | API and web dev servers together                               |
+| `npm run dev:api`                             | API only, watch mode                                           |
+| `npm run dev:web`                             | Web only                                                       |
+| `npm run build`                               | Build shared, then API, then web                               |
+| `npm start --workspace @appfuxion/api`        | Run the built API                                              |
+| `npm test`                                    | Design token tests + every workspace's tests                   |
+| `npm run test:e2e --workspace @appfuxion/api` | API end-to-end tests                                           |
+| `npm run lint`                                | ESLint across the monorepo                                     |
+| `npm run format:check`                        | Prettier check                                                 |
+| `npm run typecheck`                           | TypeScript across every workspace                              |
+| `npm run design:tokens`                       | Regenerate `design/tokens.css` and `design/theme.css`          |
+| `npm run db:migrate`                          | Create and apply a migration (development)                     |
+| `npm run db:deploy`                           | Apply committed migrations (CI and environments)               |
+| `npm run db:seed`                             | Seed two development tenants                                   |
+| `npm run db:test`                             | Database integration suite against a real Postgres             |
+| `npm run benchmark -- ingest --rows 200000`   | Ingest capacity on this host (`docs/scaling-benchmark.md`)     |
+| `npm run benchmark -- delivery --rows 12000`  | Delivery capacity: real worker, broker, limiter, stub provider |
 
 ## Design tokens
 

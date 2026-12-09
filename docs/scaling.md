@@ -38,10 +38,10 @@ benchmark; the rest are the configured bounds.
 
 | Stage | Mechanism | Bound | Where the time goes |
 | --- | --- | --- | --- |
-| **Upload** | Streamed multipart CSV → `csv-parse`, one row at a time, 500-row batches to the database | memory is flat; the parser pauses when writes pause | ~20 k rows/s of validation → **~100 s** for 2M rows |
-| **Persist** | Multi-row `createMany` for recipients and jobs, counters on the campaign row, outbox row per batch | 2M ÷ 500 = **4,000 transactions** (8,000 statements for recipients + jobs) | minutes, and the first thing S4 measures |
-| **Feed** | Lease due jobs with `FOR UPDATE SKIP LOCKED` in waves of `DELIVERY_FEED_BATCH` (200), publish with confirms | broker holds a wave, never a campaign | 100 % of capacity is quota-bound here; the feeder is idle most of the time |
-| **Deliver** | Worker claims conditionally, runs the rule engine, calls the provider inside the shared bucket | **100/min per account per channel** | 13.9 days for 2M on one account, one channel |
+| **Upload** | Streamed multipart CSV → `csv-parse`, one row at a time, 500-row batches to the database | memory is flat; the parser pauses when writes pause | *measured* **2.2–2.4 k rows/s** → **~15 min** for 2M rows |
+| **Persist** | Multi-row `createMany` for recipients and jobs, counters on the campaign row, outbox row per batch | 2M ÷ 500 = **4,000 transactions** (8,000 statements for recipients + jobs) | part of the same 15 minutes; the write path, not the parser, is the cost |
+| **Feed** | Lease due jobs with `FOR UPDATE SKIP LOCKED` in waves of `DELIVERY_FEED_BATCH` (200), publish with confirms | broker holds a wave, never a campaign | *measured*: the broker never passed ~5,500 messages and the queue ceiling was never reached |
+| **Deliver** | Worker claims conditionally, runs the rule engine, calls the provider inside the shared bucket | **100/min per account per channel** | *measured* 57 msg/s per worker at the default prefetch, 113 ms of platform work per message; 13.9 days for 2M on one account, one channel |
 | **Report** | Counters move in the outcome's transaction; a sweep closes the campaign; the detail screen polls | read load on the primary | constant per message |
 
 ### 2.1 The wave, not the flood
@@ -186,6 +186,6 @@ actual figure.
 | queue high/low water | `DELIVERY_QUEUE_HIGH_WATER` (5,000) / `DELIVERY_QUEUE_LOW_WATER` (1,000) |
 | queue ceiling | `DELIVERY_QUEUE_MAX` (20,000) |
 | backlog bound | `DELIVERY_MAX_BACKLOG_MINUTES` (20,160) |
-| ingest and delivery throughput | `docs/scaling-benchmark.md` (S4), printed by `tools/benchmark/` |
+| ingest and delivery throughput | `docs/scaling-benchmark.md`, printed by `tools/benchmark/` |
 
 Anything in this document that is not in that table is arithmetic over it.
