@@ -21,6 +21,7 @@ The engineering notes (Part 0) are `ENGINEERING_NOTES.md`, written last.
 
 | Part                            | Where                                                                                                                                                        |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0 — Engineering notes           | [`ENGINEERING_NOTES.md`](ENGINEERING_NOTES.md) the decisions, scaling, failures, limitations and production changes, written last                            |
 | 1 — Frontend                    | `apps/web` the React + TypeScript dashboard; `design/` the tokens and the theme they generate; [`docs/frontend.md`](docs/frontend.md) its architecture       |
 | 3 — Backend                     | `apps/api` the NestJS campaign service and delivery engine; [the API section](#api); [`docs/domain-model.md`](docs/domain-model.md) the domain               |
 | 4 — High throughput and scaling | [`docs/scaling.md`](docs/scaling.md) the strategy; [`docs/scaling-benchmark.md`](docs/scaling-benchmark.md) the measurements; `tools/benchmark/` the harness |
@@ -72,14 +73,15 @@ has the aggregates, value objects, event catalogue and the outbox mechanics.
 
 ## Documentation
 
-| Document                                                 | What it holds                                                                           |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [`docs/system-design.md`](docs/system-design.md)         | Part 5: scaling, reliability, data, observability and security                          |
-| [`docs/scaling.md`](docs/scaling.md)                     | Part 4: the 2M-recipient strategy, the back-pressure valves, partitioning and retention |
-| [`docs/scaling-benchmark.md`](docs/scaling-benchmark.md) | Part 4: measured ingest and delivery capacity on this host, and how it was measured     |
-| [`docs/domain-model.md`](docs/domain-model.md)           | The aggregates, value objects, event catalogue and the outbox                           |
-| [`docs/frontend.md`](docs/frontend.md)                   | The dashboard's architecture: state, routing, the API seam and the design system        |
-| [`docs/prd.md`](docs/prd.md)                             | The requirements this repository answers, distilled from the assessment                 |
+| Document                                                 | What it holds                                                                                                 |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [`ENGINEERING_NOTES.md`](ENGINEERING_NOTES.md)           | Part 0: architecture decisions, scaling, failure scenarios, limitations, production changes and AI assistance |
+| [`docs/system-design.md`](docs/system-design.md)         | Part 5: scaling, reliability, data, observability and security                                                |
+| [`docs/scaling.md`](docs/scaling.md)                     | Part 4: the 2M-recipient strategy, the back-pressure valves, partitioning and retention                       |
+| [`docs/scaling-benchmark.md`](docs/scaling-benchmark.md) | Part 4: measured ingest and delivery capacity on this host, and how it was measured                           |
+| [`docs/domain-model.md`](docs/domain-model.md)           | The aggregates, value objects, event catalogue and the outbox                                                 |
+| [`docs/frontend.md`](docs/frontend.md)                   | The dashboard's architecture: state, routing, the API seam and the design system                              |
+| [`docs/prd.md`](docs/prd.md)                             | The requirements this repository answers, distilled from the assessment                                       |
 
 ## Getting started
 
