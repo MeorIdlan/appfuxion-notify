@@ -47,10 +47,10 @@ describe('campaign status', () => {
     expect(canTransitionCampaign('FAILED', 'RUNNING')).toBe(true);
   });
 
-  it('refuses transitions out of a completed campaign', () => {
-    expect(isTerminalCampaignStatus('COMPLETED')).toBe(true);
-    expect(canTransitionCampaign('COMPLETED', 'RUNNING')).toBe(false);
+  it('lets a completed campaign resume when failures are re-enqueued', () => {
+    expect(canTransitionCampaign('COMPLETED', 'RUNNING')).toBe(true);
     expect(canTransitionCampaign('COMPLETED', 'FAILED')).toBe(false);
+    expect(isTerminalCampaignStatus('COMPLETED')).toBe(false);
   });
 
   it('refuses skipped states', () => {

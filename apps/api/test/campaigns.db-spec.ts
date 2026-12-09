@@ -871,11 +871,28 @@ describe('CampaignRepository.requeueFailures', () => {
           scheduledAt: new Date('2026-01-01T00:00:00.000Z'),
         },
       });
+
+      // Simulate the real path: a FAILED job already has an attempt row for every attempt it
+      // took. Without clearing those, the fresh retry would reuse attempt 1 and violate the
+      // unique (jobId, attempt) constraint, leaving the job cycling instead of settling.
+      const retryCount = retries[index] ?? 0;
+      if ((statuses[index] ?? 'PENDING') === 'FAILED') {
+        await prisma.deliveryAttempt.createMany({
+          data: Array.from({ length: retryCount + 1 }, (_, attempt) => ({
+            tenantId: tenantId.value,
+            jobId: job.id,
+            attempt: attempt + 1,
+            provider: 'simulated-email',
+            status: 'FAILURE',
+            response: { reason: 'simulated provider failure', retryable: true },
+          })),
+        });
+      }
     }
 
     await prisma.campaign.update({
       where: { id: campaign.id },
-      data: { status: campaignStatus },
+      data: { status: campaignStatus, failedCount: 2 },
     });
 
     return campaign;
@@ -899,10 +916,18 @@ describe('CampaignRepository.requeueFailures', () => {
 
     expect(outcome).toEqual({ requeued: 2, status: 'RUNNING' });
     expect(stored.status).toBe('RUNNING');
+    expect(stored.failedCount).toBe(0);
     expect(after.map((job) => job.status)).toEqual(['SENT', 'PENDING', 'PENDING', 'SKIPPED']);
     expect(after.map((job) => job.retryCount)).toEqual([0, 0, 0, 0]);
     expect(after.map((job) => job.idempotencyKey)).toEqual(before.map((job) => job.idempotencyKey));
     expect(after[1]?.scheduledAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+
+    // The old attempt rows are cleared so the fresh retry starts at attempt 1 without colliding
+    // on the unique (jobId, attempt) constraint.
+    const attempts = await prisma.deliveryAttempt.count({
+      where: { job: { campaignId: campaign.id } },
+    });
+    expect(attempts).toBe(0);
   });
 
   it('reports nothing requeued and leaves the status alone when no job failed', async () => {

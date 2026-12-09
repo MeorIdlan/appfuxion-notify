@@ -20,6 +20,15 @@ import { appendEvents } from '../../shared/infrastructure/outbox-writer.js';
 import { CampaignQuotaExceeded } from '../application/campaign-quota-exceeded.js';
 
 /**
+ * The `scheduledAt` a job is written with while its campaign is still being ingested. It is far
+ * in the future so the feeder can never lease it, and `finish()` replaces it with the campaign's
+ * real schedule once every row is validated and the credits are reserved. This is what keeps a
+ * bad row or a credit failure late in the upload from deleting a campaign whose messages have
+ * already gone out.
+ */
+const INGEST_HOLD = new Date('9999-12-31T23:59:59.999Z');
+
+/**
  * Prisma adapter for the campaign store. Every statement is written with the campaign's
  * tenant, so a query cannot reach across tenants even if a caller passes the wrong id;
  * the database's unique constraints do the deduplication the parser cannot see.
@@ -62,7 +71,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
     decisions: readonly RuleDecision[] = [],
   ): Promise<BatchWriteResult> {
     const tenantId = campaign.tenantId.value;
-    const scheduledAt = campaign.scheduleTime ?? new Date();
+    const scheduledAt = campaign.scheduleTime ?? INGEST_HOLD;
     // The feed partition (FR-32). A campaign-affine shard is written with the job, not derived on
     // read: the lease filters on this column through an index, and a campaign cannot straddle
     // shards because every job of it is written here.
@@ -167,6 +176,14 @@ export class PrismaCampaignRepository extends CampaignRepository {
           );
         }
       }
+
+      // The upload is accepted: release the jobs that were held during ingest so the feeder can
+      // lease them. A scheduled campaign's jobs already carry their schedule time, so this only
+      // touches the held (immediate) ones, in the same commit as the credit reservation.
+      await tx.notificationJob.updateMany({
+        where: { campaignId: snapshot.id, scheduledAt: INGEST_HOLD },
+        data: { scheduledAt: snapshot.scheduleTime ?? new Date() },
+      });
 
       await appendEvents(tx, campaign.pullEvents());
     });
@@ -303,21 +320,45 @@ export class PrismaCampaignRepository extends CampaignRepository {
         return null;
       }
 
-      const requeued = await tx.notificationJob.updateMany({
+      const failed = await tx.notificationJob.findMany({
         where: { campaignId, tenantId: tenantId.value, status: 'FAILED' },
-        data: { status: 'PENDING', retryCount: 0, scheduledAt: now, enqueuedAt: null },
+        select: { id: true },
       });
+      const jobIds = failed.map((job) => job.id);
+
+      let requeued = 0;
+
+      if (jobIds.length > 0) {
+        // A fresh retry restarts the attempt sequence at 1, so the old attempt rows must go
+        // first: `attempt` is unique per job, and writing attempt 1 again would collide with
+        // the first attempt of the original run and leave the job cycling on a constraint
+        // violation instead of settling.
+        await tx.deliveryAttempt.deleteMany({ where: { jobId: { in: jobIds } } });
+
+        requeued = (
+          await tx.notificationJob.updateMany({
+            where: { id: { in: jobIds }, status: 'FAILED' },
+            data: { status: 'PENDING', retryCount: 0, scheduledAt: now, enqueuedAt: null },
+          })
+        ).count;
+      }
 
       const campaign = Campaign.rehydrate(toSnapshot(row));
-      campaign.requestRetry(requeued.count, now);
+      campaign.requestRetry(requeued, now);
 
       await tx.campaign.update({
         where: { id: campaign.id },
-        data: { status: campaign.currentStatus },
+        data: {
+          status: campaign.currentStatus,
+          // The requeued jobs are leaving the failed count, or the dashboard keeps counting them
+          // as failed after they are sent (or re-failed) on retry and the counters drift from
+          // the recipients actually stored.
+          failedCount: Math.max(0, row.failedCount - requeued),
+        },
       });
       await appendEvents(tx, campaign.pullEvents());
 
-      return { requeued: requeued.count, status: campaign.currentStatus };
+      return { requeued, status: campaign.currentStatus };
     });
   }
 }
