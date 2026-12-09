@@ -14,6 +14,10 @@ import { SuppressionStore } from './application/suppression.store.js';
 import { Suppressions } from './application/suppressions.js';
 import { SuppressionsController } from './api/suppressions.controller.js';
 import { PrismaSuppressionStore } from './infrastructure/prisma-suppression.store.js';
+import { DedupRule } from './domain/dedup.rule.js';
+import { DedupStore } from './application/dedup.store.js';
+import { RedisDedupStore } from './infrastructure/redis-dedup.store.js';
+import { RULES_CONFIG, rulesConfig, type RulesConfig } from './rules.config.js';
 
 /** The notification pipeline: suppression, quiet hours, dedup (S2, S3, S6). */
 export const NOTIFICATION_RULE_ENGINE = 'NOTIFICATION_RULE_ENGINE';
@@ -34,6 +38,14 @@ export const CAMPAIGN_RULE_ENGINE = 'CAMPAIGN_RULE_ENGINE';
     CreditCheckRule,
     { provide: SuppressionStore, useClass: PrismaSuppressionStore },
     { provide: QuotaStore, useClass: PrismaQuotaStore },
+    { provide: RULES_CONFIG, useFactory: (): RulesConfig => rulesConfig() },
+    { provide: DedupStore, useClass: RedisDedupStore },
+    {
+      provide: DedupRule,
+      useFactory: (store: DedupStore, config: RulesConfig): DedupRule =>
+        new DedupRule(store, config.dedupWindowMs),
+      inject: [DedupStore, RULES_CONFIG],
+    },
     { provide: TenantDirectory, useClass: PrismaTenantDirectory },
     TenantGuard,
     {
@@ -41,9 +53,10 @@ export const CAMPAIGN_RULE_ENGINE = 'CAMPAIGN_RULE_ENGINE';
       useFactory: (
         suppression: SuppressionRule,
         quietHours: QuietHoursRule,
+        dedup: DedupRule,
       ): RuleEngine<NotificationRuleContext> =>
-        new RuleEngine<NotificationRuleContext>([suppression, quietHours]),
-      inject: [SuppressionRule, QuietHoursRule],
+        new RuleEngine<NotificationRuleContext>([suppression, quietHours, dedup]),
+      inject: [SuppressionRule, QuietHoursRule, DedupRule],
     },
     {
       provide: CAMPAIGN_RULE_ENGINE,
