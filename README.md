@@ -11,6 +11,22 @@ dashboard.
 - **Shared** — the domain vocabulary both sides agree on (channels, statuses, transitions)
 - **Design** — one token source that generates the Tailwind CSS v4 theme
 
+## Scope
+
+Parts 1, 3, 4, 5 and 6 of the assessment — the full-stack track. Part 2 (React Native) is not
+attempted, and this is a repository rather than a hosted service: nothing is deployed to a server.
+The engineering notes (Part 0) are `ENGINEERING_NOTES.md`, written last.
+
+## Where the parts live
+
+| Part                            | Where                                                                                                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 — Frontend                    | `apps/web` the React + TypeScript dashboard; `design/` the tokens and the theme they generate; [`docs/frontend.md`](docs/frontend.md) its architecture       |
+| 3 — Backend                     | `apps/api` the NestJS campaign service and delivery engine; [the API section](#api); [`docs/domain-model.md`](docs/domain-model.md) the domain               |
+| 4 — High throughput and scaling | [`docs/scaling.md`](docs/scaling.md) the strategy; [`docs/scaling-benchmark.md`](docs/scaling-benchmark.md) the measurements; `tools/benchmark/` the harness |
+| 5 — System design               | [`docs/system-design.md`](docs/system-design.md) and its Word copy `docs/system-design.docx`; [`docs/diagrams/`](docs/diagrams/README.md) the figure         |
+| 6 — DevOps and delivery         | [`docker-compose.yml`](docker-compose.yml), both `Dockerfile`s, [`ci.yml`](.github/workflows/ci.yml); the run and CI sections below                          |
+
 ## System design
 
 ![Architecture: clients, edge and API, data and queue, delivery, observability and cross-cutting concerns](docs/diagrams/system-architecture.png)
@@ -23,8 +39,6 @@ alerted on, and tenant isolation in three layers.
   `docs/system-design.docx`, generated from the Markdown by `docs/tools/build-docx.py`.
 - [Diagram](docs/diagrams/system-architecture.svg) — full size, with
   [its legend](docs/diagrams/README.md).
-- [Design record](docs/superpowers/specs/2026-12-08-system-design.md) — the decisions, the arithmetic
-  and what was rejected.
 
 ## Requirements
 
@@ -39,7 +53,7 @@ apps/api          NestJS API (ESM, Vitest)
 apps/web          React + Vite dashboard (Vitest + Testing Library)
 packages/shared   Domain types, enums and rules shared by both apps
 design            tokens.json + the generator that produces tokens.css and theme.css
-docs              PRD, system design and the engineering playbook
+docs              PRD, system design, scaling plan and domain model
 ```
 
 ### Bounded contexts
@@ -55,6 +69,17 @@ apps/api/src/delivery    Notification Delivery: the Notification aggregate, tran
 Contexts never import each other; they communicate through domain events written to
 `outbox_events` in the same transaction as the state change. [`docs/domain-model.md`](docs/domain-model.md)
 has the aggregates, value objects, event catalogue and the outbox mechanics.
+
+## Documentation
+
+| Document                                                 | What it holds                                                                           |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [`docs/system-design.md`](docs/system-design.md)         | Part 5: scaling, reliability, data, observability and security                          |
+| [`docs/scaling.md`](docs/scaling.md)                     | Part 4: the 2M-recipient strategy, the back-pressure valves, partitioning and retention |
+| [`docs/scaling-benchmark.md`](docs/scaling-benchmark.md) | Part 4: measured ingest and delivery capacity on this host, and how it was measured     |
+| [`docs/domain-model.md`](docs/domain-model.md)           | The aggregates, value objects, event catalogue and the outbox                           |
+| [`docs/frontend.md`](docs/frontend.md)                   | The dashboard's architecture: state, routing, the API seam and the design system        |
+| [`docs/prd.md`](docs/prd.md)                             | The requirements this repository answers, distilled from the assessment                 |
 
 ## Getting started
 
@@ -159,8 +184,9 @@ Prisma 7 with the node-postgres driver adapter. The schema lives at
 
 Every table carries `tenant_id`. Campaigns and jobs are indexed on `(tenant_id, status)`; jobs have a
 unique `idempotency_key` and a `(status, scheduled_at)` index for claiming due work. Deleting a
-tenant or campaign cascades through everything it owns. The design rationale is in
-`docs/superpowers/specs/2026-12-08-database-schema-design.md`.
+tenant or campaign cascades through everything it owns. The aggregates and events behind the tables
+are in [`docs/domain-model.md`](docs/domain-model.md); the storage strategy is in
+[`docs/system-design.md`](docs/system-design.md).
 
 ## API
 

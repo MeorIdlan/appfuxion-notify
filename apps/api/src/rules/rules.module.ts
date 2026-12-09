@@ -19,10 +19,10 @@ import { DedupStore } from './application/dedup.store.js';
 import { RedisDedupStore } from './infrastructure/redis-dedup.store.js';
 import { RULES_CONFIG, rulesConfig, type RulesConfig } from './rules.config.js';
 
-/** The notification pipeline: suppression, quiet hours, dedup (S2, S3, S6). */
+/** The notification pipeline: suppression, quiet hours, dedup. */
 export const NOTIFICATION_RULE_ENGINE = 'NOTIFICATION_RULE_ENGINE';
 
-/** The campaign pipeline: the tenant credit check (S5). */
+/** The campaign pipeline: the tenant credit check. */
 export const CAMPAIGN_RULE_ENGINE = 'CAMPAIGN_RULE_ENGINE';
 
 /**

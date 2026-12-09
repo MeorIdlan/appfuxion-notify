@@ -10,8 +10,7 @@ kept away from another.
 | --- | --- |
 | Requirement | FR-34 — architecture diagram plus a written explanation covering scaling, reliability, data strategy, observability and security |
 | Diagram | [`diagrams/system-architecture.svg`](diagrams/system-architecture.svg) (PNG beside it), legend in [`diagrams/README.md`](diagrams/README.md) |
-| Design record | [`superpowers/specs/2026-12-08-system-design.md`](superpowers/specs/2026-12-08-system-design.md) — decisions, rejected alternatives, arithmetic |
-| Status in this repo | The skeleton is built (monorepo, schema, compose, CI). The campaign API, delivery engine, rule engine and dashboard are the next epics; this document is the blueprint they are built against, and it is revised when an epic contradicts it. |
+| Status in this repo | Built: the monorepo, the schema, the campaign API, the delivery engine, the rule engine, the dashboard, the compose stack and CI. This document is the blueprint the build follows; where an implementation had to differ, it was revised rather than left to drift. |
 
 ---
 

@@ -97,12 +97,12 @@ losing it. The audit queue (`notify.events.audit`, bound to `#`) is the proof th
 where a real consumer binds later; duplicates are possible if two relays run, which is why every event
 carries an `eventId` a consumer can deduplicate on.
 
-## What the delivery epic inherits
+## What the delivery layer takes from this model
 
 - The `Notification` aggregate and its transitions, tested, with `planRetry` producing the schedule a
   worker persists.
 - `NotificationQueued` as the event the feeder raises when a job becomes due.
 - The outbox table, its writer (`campaigns/infrastructure/outbox-writer.ts`) and the index the relay
-  will read.
+  reads.
 - A transition table that already allows `FAILED → PENDING`, so a manual retry and a planned retry are
   the same legal move.

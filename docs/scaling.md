@@ -5,8 +5,7 @@ two million recipients, where the time actually goes, and which part of the syst
 slow down. The system design (`docs/system-design.md` §3) states the architecture; this document
 states the plan the code follows, with the number behind every claim.
 
-Companion documents: [the design](superpowers/specs/2026-12-09-scaling-throughput-design.md) and,
-once S4 has run, `docs/scaling-benchmark.md` for the measurements on a real host.
+Companion document: `docs/scaling-benchmark.md`, for the measurements on this host.
 
 ## 1. The constraint, in one table
 
@@ -24,9 +23,9 @@ document follows from that number.
 Two consequences, and they are the whole strategy:
 
 1. **The platform is not the bottleneck.** Its own feed-and-persist path is measured at hundreds of
-   messages per second on one worker (S4), one to two orders of magnitude above a single account's
-   quota. Adding application replicas does not make a campaign finish sooner — more provider
-   accounts or more channels do.
+   messages per second on one worker (`docs/scaling-benchmark.md`), one to two orders of magnitude
+   above a single account's quota. Adding application replicas does not make a campaign finish
+   sooner - more provider accounts or more channels do.
 2. **A 2M campaign must be stated, not forced.** The platform tells the customer when the campaign
    will finish (`metrics.estimatedFinishAt`) and refuses work it cannot drain (`429` with
    `Retry-After`), instead of accepting 2M jobs and letting them age invisibly.
@@ -49,8 +48,8 @@ benchmark; the rest are the configured bounds.
 The feeder never publishes a campaign. It leases a batch of due jobs, publishes those, and waits.
 The broker therefore holds minutes of work, not days: a broker restart re-delivers a small window,
 memory is bounded by the batch size, and a queue that stops draining is a signal rather than a
-silent landfill. This is the single most important property for a 2M campaign, and it predates this
-epic; the epic makes it scale sideways (§3) and makes it stop when it should (§4).
+silent landfill. This is the single most important property for a 2M campaign, and the sections below
+build on it: they make the work scale sideways (§3) and make it stop when it should (§4).
 
 ## 3. Partitioning: campaign-affine shards
 
@@ -153,9 +152,9 @@ Nothing is lost, nothing spins, and the deferral costs one row update instead of
 | RabbitMQ | 3-node quorum | 3-node quorum | quorum queues already tolerate one node loss |
 | Redis | 1 | 1 (sentinel when it matters) | token buckets and dedup keys only |
 
-The numbers that justify "1–2 workers": one worker persists an outcome in a handful of statements
-and waits on a 50–200 ms provider call; the quota allows fewer than two calls a second. S4 pins the
-actual figure.
+The numbers that justify "1-2 workers": one worker persists an outcome in a handful of statements
+and waits on a 50-200 ms provider call; the quota allows fewer than two calls a second.
+`docs/scaling-benchmark.md` pins the actual figure.
 
 ## 6. Failure at 2M
 

@@ -1,6 +1,6 @@
 # appfuxion-notify
 
-Appfuxion take-home: a multi-tenant notification & campaign platform (email / SMS / push). NestJS backend + React TypeScript dashboard, full-stack track (Parts 0, 1, 3, 4, 5) plus DevOps (Part 6). Requirements live in `docs/prd.md`; the workflow is `docs/playbook.md`.
+Appfuxion take-home: a multi-tenant notification & campaign platform (email / SMS / push). NestJS backend + React TypeScript dashboard, full-stack track (Parts 0, 1, 3, 4, 5) plus DevOps (Part 6). Requirements live in `docs/prd.md`; the architecture is in `docs/system-design.md`.
 
 ## UI/UX work
 

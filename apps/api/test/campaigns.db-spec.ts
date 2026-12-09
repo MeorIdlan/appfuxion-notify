@@ -58,6 +58,17 @@ function row(recipientId: string): RecipientRow {
   );
 }
 
+/**
+ * Outbox rows written in one transaction share a millisecond, and `occurredAt` is the only column
+ * the schema orders them by, so the database is free to return them in either order. Assert what
+ * was written, keyed by type, rather than an order the table does not promise.
+ */
+function eventsByType(
+  events: { type: string; payload: unknown }[],
+): Map<string, { payload: unknown }> {
+  return new Map(events.map((event) => [event.type, event] as const));
+}
+
 beforeAll(async () => {
   await prisma.$connect();
 });
@@ -1022,14 +1033,11 @@ describe('transactional outbox', () => {
 
     const events = await prisma.outboxEvent.findMany({
       where: { aggregateId: campaign.id },
-      orderBy: { occurredAt: 'asc' },
     });
+    const byType = eventsByType(events);
 
-    expect(events.map((event) => event.type)).toEqual([
-      'CampaignCreated',
-      'CampaignIngestCompleted',
-    ]);
-    expect(events[1]?.payload).toEqual({ totalRecipients: 3 });
+    expect([...byType.keys()].sort()).toEqual(['CampaignCreated', 'CampaignIngestCompleted']);
+    expect(byType.get('CampaignIngestCompleted')?.payload).toEqual({ totalRecipients: 3 });
   });
 
   it('writes CampaignRetriesRequested only when something was requeued', async () => {
@@ -1090,13 +1098,10 @@ describe('transactional outbox', () => {
 
     const events = await prisma.outboxEvent.findMany({
       where: { aggregateId: snapshot.id },
-      orderBy: { occurredAt: 'asc' },
     });
+    const byType = eventsByType(events);
 
-    expect(events.map((event) => event.type)).toEqual([
-      'CampaignCreated',
-      'CampaignIngestCompleted',
-    ]);
-    expect(events[1]?.payload).toEqual({ totalRecipients: 2 });
+    expect([...byType.keys()].sort()).toEqual(['CampaignCreated', 'CampaignIngestCompleted']);
+    expect(byType.get('CampaignIngestCompleted')?.payload).toEqual({ totalRecipients: 2 });
   });
 });

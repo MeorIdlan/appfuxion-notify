@@ -10,9 +10,7 @@ it was produced from.
 [`../scaling-benchmark.md`](../scaling-benchmark.md). Both figures are drawn in the dashboard's design
 tokens, so the documents and the product read as one system.
 
-The written explanation that goes with it is [`../system-design.md`](../system-design.md); the
-decisions behind every element are in
-[`../superpowers/specs/2026-12-08-system-design.md`](../superpowers/specs/2026-12-08-system-design.md).
+The written explanation that goes with it is [`../system-design.md`](../system-design.md).
 
 ## Where the figure comes from
 
