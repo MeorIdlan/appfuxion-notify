@@ -57,8 +57,8 @@ disabled and the screen asks for one.
   separator, skeleton, table, tabs, textarea, tooltip. No shadcn palette variable survives; a test
   enforces it.
 - **Domain components** — `CampaignStatusPill` (status is a glyph and a word on a tone),
-  `CsvField` (upload, progress, preview, rejections), `Charts` (throughput bars, status breakdown),
-  `TenantField`, `Icon` (the one icon sprite).
+  `CsvField` (file select, parse progress, preview, rejections), `Charts` (throughput bars, status
+  breakdown), `TenantField`, `Icon` (the one icon sprite).
 - **`StateMessage`** — the one shape for "nothing to show": no rows, no match, no tenant, a failed
   request. Each screen supplies the words, the icon and the action.
 

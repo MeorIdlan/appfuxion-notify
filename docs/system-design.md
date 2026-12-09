@@ -178,16 +178,18 @@ The requirement's largest case, stage by stage, with the numbers each stage actu
 
 ### 3.4 Many tenants at once
 
-Fair sharing is a first-class feature, not a by-product:
+Fairness in this build is **campaign-level**, and the boundary of that is stated rather than implied:
 
-- Every queue message and every bucket key is namespaced (`tenant:<id>:channel:<ch>`), so one tenant's
-  flood fills its own partitions first.
-- A per-tenant token bucket caps concurrent sends (configurable per plan); a global per-channel bucket
-  respects the provider.
-- Workers take from tenants in proportion to their configured share (weighted round-robin over tenant
-  keys), so a small tenant's transactional message never waits behind two million bulk sends.
-- The bursty tenant is the one whose campaign slows down. That is preferred to a shared, unpredictable
-  slowdown that hits everyone.
+- The job table is partitioned by a **campaign-affine shard** (`md5(campaignId)` over 16 fixed
+  shards). When the feed runs as several processes, each takes a disjoint set of shards, so one large
+  campaign occupies a fraction of the feed and cannot own every process's head-of-queue.
+- The token bucket is **per channel** (`notify:rate:<channel>`), which is exactly the provider's
+  contract (FR-16). There is no per-tenant bucket in this build.
+- With the **default single feeder** there is no cross-tenant fairness: a two-million-recipient
+  campaign sits at the head of the feed and the channel quota ahead of a small tenant's transactional
+  message. Per-tenant weighted fair queuing — a scheduler plus a share policy — is deliberately out of
+  scope (`docs/scaling.md` §7); the platform bounds the damage with the backlog door (`429`) rather
+  than claiming a fairness it does not implement.
 
 ### 3.5 Bottleneck analysis
 
