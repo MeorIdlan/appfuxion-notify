@@ -42,6 +42,15 @@ test('light and dark themes declare the same colour roles', () => {
   assert.deepEqual(Object.keys(tokens.color.light), Object.keys(tokens.color.dark));
 });
 
+test('light and dark themes declare the same shadow roles', () => {
+  assert.deepEqual(Object.keys(tokens.shadow.light), Object.keys(tokens.shadow.dark));
+  for (const theme of ['light', 'dark']) {
+    for (const [name, value] of Object.entries(tokens.shadow[theme])) {
+      assert.ok(value.length > 0, `shadow "${name}" (${theme}) is empty`);
+    }
+  }
+});
+
 test('every colour role is a hex value', () => {
   for (const theme of ['light', 'dark']) {
     for (const [name, value] of Object.entries(tokens.color[theme])) {

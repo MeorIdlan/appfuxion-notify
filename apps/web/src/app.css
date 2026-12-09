@@ -120,20 +120,57 @@
     @apply border-border bg-surface-sunken text-ink-muted;
   }
 
+  /*
+   * A tone is read as text and border on its own tint. The `-ink` role is the label for a
+   * solid fill instead, so a tinted pill never uses it: `success` on `success-surface`
+   * clears 5.63:1, while white `success-ink` on the same tint would be unreadable.
+   */
   .pill[data-tone='success'] {
-    @apply border-success bg-success-surface text-success-ink;
+    @apply border-success bg-success-surface text-success;
   }
 
   .pill[data-tone='warning'] {
-    @apply border-warning bg-warning-surface text-warning-ink;
+    @apply border-warning bg-warning-surface text-warning;
   }
 
   .pill[data-tone='danger'] {
-    @apply border-danger bg-danger-surface text-danger-ink;
+    @apply border-danger bg-danger-surface text-danger;
   }
 
   .pill[data-tone='info'] {
-    @apply border-info bg-info-surface text-info-ink;
+    @apply border-info bg-info-surface text-info;
+  }
+
+  /* Radix marks the keyboard-highlighted option with `data-highlighted`, not a class. */
+  [data-slot='select-item'][data-highlighted],
+  [data-slot='dropdown-menu-item'][data-highlighted] {
+    @apply bg-surface-sunken text-ink;
+  }
+
+  [data-slot='select-item'][data-disabled] {
+    @apply pointer-events-none opacity-50;
+  }
+
+  .overlay-enter {
+    animation: overlay-fade var(--duration-fast) var(--ease-enter) both;
+  }
+
+  .progress-indicator {
+    transition: inline-size var(--duration-base) var(--ease-standard);
+  }
+
+  [data-slot='dialog-content'] {
+    max-block-size: 90dvh;
+  }
+}
+
+@keyframes overlay-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }
 

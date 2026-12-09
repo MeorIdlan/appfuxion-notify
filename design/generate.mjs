@@ -32,7 +32,7 @@ const HEADER =
  *   spacing: { unit: string },
  *   radius: Record<string, string>,
  *   border: Record<string, string>,
- *   shadow: Record<string, string>,
+ *   shadow: { light: Record<string, string>, dark: Record<string, string> },
  *   motion: { duration: Record<string, string>, ease: Record<string, string> },
  * }} Tokens
  */
@@ -66,7 +66,19 @@ export function renderTokensCss(tokens) {
       ([name, value]) => `  --duration-${name}: ${value};`,
     ),
     ...Object.entries(tokens.motion.ease).map(([name, value]) => `  --ease-${name}: ${value};`),
+    ...Object.entries(tokens.shadow.light).map(([name, value]) => `  --shadow-${name}: ${value};`),
   ].join('\n');
+
+  /**
+   * Dark mode carries its own elevation: a light-theme shadow reads as a grey halo on a
+   * near-black page. Colours and shadows both flip, so both live in the dark blocks.
+   */
+  const darkVariables = [
+    ...renderColorVariables(dark).split('\n'),
+    ...Object.entries(tokens.shadow.dark).map(([name, value]) => `  --shadow-${name}: ${value};`),
+  ]
+    .map((line) => `  ${line}`)
+    .join('\n');
 
   return `${HEADER}
 
@@ -77,15 +89,12 @@ ${staticVariables}
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-${renderColorVariables(dark)
-  .split('\n')
-  .map((line) => `  ${line}`)
-  .join('\n')}
+${darkVariables}
   }
 }
 
 :root[data-theme='dark'] {
-${renderColorVariables(dark)}
+${darkVariables}
 }
 `;
 }
@@ -113,7 +122,7 @@ export function renderThemeCss(tokens) {
     .map(([name, value]) => `  --radius-${name}: ${value};`)
     .join('\n');
 
-  const shadowBlock = Object.entries(tokens.shadow)
+  const shadowBlock = Object.entries(tokens.shadow.light)
     .map(([name, value]) => `  --shadow-${name}: ${value};`)
     .join('\n');
 
@@ -159,6 +168,18 @@ export function renderAll(tokens) {
       throw new Error(`tokens.json: colour "${name}" must be a hex value, got "${value}"`);
     }
   }
+
+  const lightShadows = Object.keys(tokens.shadow.light);
+  const darkShadows = Object.keys(tokens.shadow.dark);
+  if (
+    lightShadows.length !== darkShadows.length ||
+    lightShadows.some((name, index) => darkShadows[index] !== name)
+  ) {
+    throw new Error(
+      'tokens.json: light and dark themes must declare the same shadow roles in the same order',
+    );
+  }
+
   return {
     'tokens.css': renderTokensCss(tokens),
     'theme.css': renderThemeCss(tokens),
