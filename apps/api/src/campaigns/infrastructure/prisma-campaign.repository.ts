@@ -7,7 +7,9 @@ import { PrismaService } from '../../database/prisma.service.js';
 import type { CampaignMeasurement } from '../application/campaign-metrics.js';
 import { Campaign, type CampaignSnapshot } from '../domain/campaign.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
+import { domainEvent, type DomainEvent } from '../../shared/domain/domain-event.js';
 import type { TenantId } from '../../shared/domain/tenant-id.js';
+import type { RuleDecision } from '../../rules/domain/rule.js';
 import type { CampaignPageQuery, CampaignPageResult } from '../application/campaign-page.js';
 import {
   CampaignRepository,
@@ -55,9 +57,15 @@ export class PrismaCampaignRepository extends CampaignRepository {
     campaign: Campaign,
     rows: RecipientRow[],
     correlationId: string | null = null,
+    decisions: readonly RuleDecision[] = [],
   ): Promise<BatchWriteResult> {
     const tenantId = campaign.tenantId.value;
     const scheduledAt = campaign.scheduleTime ?? new Date();
+    // The decisions are aligned with `rows`; the write is keyed by recipient id because the
+    // store may already hold a recipient from an earlier batch of the same upload.
+    const decisionByRecipient = new Map(
+      rows.map((row, index) => [row.recipientId, decisions[index]] as const),
+    );
 
     return this.prisma.$transaction(async (tx) => {
       const inserted = await tx.recipient.createMany({
@@ -79,23 +87,35 @@ export class PrismaCampaignRepository extends CampaignRepository {
         select: { id: true, recipientId: true },
       });
 
-      const jobs = await tx.notificationJob.createMany({
-        data: stored.map((recipient) => ({
-          id: randomUUID(),
-          tenantId,
-          campaignId: campaign.id,
-          recipientId: recipient.id,
-          channel: campaign.channel,
-          status: 'PENDING',
-          retryCount: 0,
-          scheduledAt,
-          correlationId,
-          idempotencyKey: campaign.idempotencyKeyFor(recipient.recipientId),
-        })),
+      const planned = stored.map((recipient) => {
+        const decision = decisionByRecipient.get(recipient.recipientId);
+        const status = statusFor(decision);
+
+        return {
+          decision,
+          job: {
+            id: randomUUID(),
+            tenantId,
+            campaignId: campaign.id,
+            recipientId: recipient.id,
+            channel: campaign.channel,
+            status,
+            retryCount: 0,
+            scheduledAt: scheduledAtFor(decision, scheduledAt),
+            correlationId,
+            idempotencyKey: campaign.idempotencyKeyFor(recipient.recipientId),
+          },
+        };
+      });
+
+      const created = await tx.notificationJob.createMany({
+        data: planned.map(({ job }) => job),
         skipDuplicates: true,
       });
 
-      return { recipients: inserted.count, jobs: jobs.count };
+      await appendEvents(tx, ruleEvents(planned, tenantId));
+
+      return { recipients: inserted.count, jobs: created.count };
     });
   }
 
@@ -255,6 +275,57 @@ export class PrismaCampaignRepository extends CampaignRepository {
       return { requeued: requeued.count, status: campaign.currentStatus };
     });
   }
+}
+
+/** The status a rule decision produces at enqueue; silence means PENDING (FR-25..FR-29). */
+function statusFor(decision: RuleDecision | undefined): NotificationStatus {
+  switch (decision?.action) {
+    case undefined:
+    case 'ALLOW':
+      return 'PENDING';
+    case 'SKIP':
+      return 'SKIPPED';
+    case 'DISCARD':
+      return 'DISCARDED';
+    case 'DELAY':
+      return 'DELAYED';
+    case 'REJECT':
+      throw new Error('a campaign-level REJECT cannot decide one notification');
+  }
+}
+
+/** A delayed job keeps its own moment; everything else keeps the campaign's schedule. */
+function scheduledAtFor(decision: RuleDecision | undefined, scheduledAt: Date): Date {
+  return decision?.action === 'DELAY' && decision.delayUntil !== undefined
+    ? decision.delayUntil
+    : scheduledAt;
+}
+
+/**
+ * The event a refused message raises at enqueue (FR-25, FR-29). "The rule engine decided
+ * not to send" is its own fact, stored in the same transaction as the job.
+ */
+function ruleEvents(
+  planned: readonly {
+    decision: RuleDecision | undefined;
+    job: { id: string; status: NotificationStatus };
+  }[],
+  tenantId: string,
+): DomainEvent[] {
+  return planned.flatMap(({ decision, job }) => {
+    if (decision === undefined || (job.status !== 'SKIPPED' && job.status !== 'DISCARDED')) {
+      return [];
+    }
+
+    return [
+      domainEvent({
+        type: job.status === 'SKIPPED' ? 'NotificationSkipped' : 'NotificationDiscarded',
+        tenantId,
+        aggregateId: job.id,
+        payload: { reason: decision.reason, rule: decision.rule, retryCount: 0 },
+      }),
+    ];
+  });
 }
 
 function toSnapshot(row: {

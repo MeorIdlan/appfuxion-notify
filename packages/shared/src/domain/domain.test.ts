@@ -84,6 +84,11 @@ describe('notification status', () => {
     expect(canTransitionNotification('PENDING', 'DELAYED')).toBe(true);
   });
 
+  it('lets a rule refuse a message a worker has already claimed', () => {
+    expect(canTransitionNotification('PROCESSING', 'SKIPPED')).toBe(true);
+    expect(canTransitionNotification('PROCESSING', 'DISCARDED')).toBe(true);
+  });
+
   it('resumes a delayed notification once quiet hours end', () => {
     expect(canTransitionNotification('DELAYED', 'PROCESSING')).toBe(true);
   });

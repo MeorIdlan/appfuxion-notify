@@ -5,6 +5,8 @@ import type { Channel } from '@appfuxion/shared';
 
 import { Notification } from '../domain/notification.js';
 import { TenantId } from '../../shared/domain/tenant-id.js';
+import { RuleEngine, type Rule, type RuleOutcome } from '../../rules/domain/rule.js';
+import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
 import { ChannelCircuitBreaker } from './circuit-breaker.js';
 import { DeliveryWorker } from './delivery-worker.js';
 import {
@@ -63,12 +65,18 @@ class FakeStore extends DeliveryStore {
   sent: { claimed: ClaimedDelivery; result: ProviderResult }[] = [];
   failures: { claimed: ClaimedDelivery; error: ProviderError }[] = [];
   deferred: ClaimedDelivery[] = [];
+  decided: ClaimedDelivery[] = [];
   failRecordSent: Error | null = null;
   claims = 0;
 
   claim(): Promise<ClaimedDelivery | null> {
     this.claims += 1;
     return Promise.resolve(this.claimed);
+  }
+
+  recordRuleDecision(claimed: ClaimedDelivery): Promise<void> {
+    this.decided.push(claimed);
+    return Promise.resolve();
   }
 
   recordDeferred(claimed: ClaimedDelivery): Promise<void> {
@@ -170,7 +178,11 @@ class FakeLimiter extends RateLimiter {
   }
 }
 
-function build() {
+function ruleReturning(outcome: RuleOutcome | null, name = 'stub'): Rule<NotificationRuleContext> {
+  return { name, evaluate: () => outcome };
+}
+
+function build(rules: Rule<NotificationRuleContext>[] = []) {
   const store = new FakeStore();
   const provider = new FakeProvider();
   const queue = new FakeQueue();
@@ -178,7 +190,15 @@ function build() {
   const breaker = new ChannelCircuitBreaker({ failureThreshold: 3, openMs: 30_000 });
 
   return {
-    worker: new DeliveryWorker(store, new FakeConsumer(), provider, queue, limiter, breaker),
+    worker: new DeliveryWorker(
+      store,
+      new FakeConsumer(),
+      provider,
+      queue,
+      limiter,
+      breaker,
+      new RuleEngine(rules),
+    ),
     store,
     provider,
     queue,
@@ -371,5 +391,67 @@ describe('DeliveryWorker', () => {
 
     await expect(worker.handle(queued)).rejects.toThrow('database is down');
     expect(store.failures).toEqual([]);
+  });
+
+  it('skips a message a rule opts out of, without calling the provider', async () => {
+    const { worker, store, provider } = build([
+      ruleReturning({ action: 'SKIP', reason: 'recipient opted out' }, 'suppression'),
+    ]);
+
+    await worker.handle(queued);
+
+    expect(provider.requests).toEqual([]);
+    expect(store.sent).toEqual([]);
+    expect(store.decided).toHaveLength(1);
+    expect(store.claimed?.notification.currentStatus).toBe('SKIPPED');
+    expect(store.claimed?.notification.pullEvents()).toEqual([
+      expect.objectContaining({
+        type: 'NotificationSkipped',
+        payload: { reason: 'recipient opted out', retryCount: 0 },
+      }),
+    ]);
+  });
+
+  it('discards a message a rule calls a duplicate', async () => {
+    const { worker, store, provider } = build([
+      ruleReturning({ action: 'DISCARD', reason: 'sent in the last 5 minutes' }, 'dedup'),
+    ]);
+
+    await worker.handle(queued);
+
+    expect(provider.requests).toEqual([]);
+    expect(store.decided).toHaveLength(1);
+    expect(store.claimed?.notification.currentStatus).toBe('DISCARDED');
+    expect(store.claimed?.notification.pullEvents()).toEqual([
+      expect.objectContaining({ type: 'NotificationDiscarded' }),
+    ]);
+  });
+
+  it('defers a message until the moment a rule names, without using the retry lane', async () => {
+    const until = new Date('2026-12-10T08:00:00Z');
+    const { worker, store, provider, queue } = build([
+      ruleReturning({ action: 'DELAY', reason: 'quiet hours', delayUntil: until }, 'quiet-hours'),
+    ]);
+
+    await worker.handle(queued);
+
+    expect(provider.requests).toEqual([]);
+    expect(queue.retries).toEqual([]);
+    expect(store.decided).toHaveLength(1);
+    expect(store.claimed?.notification.currentStatus).toBe('DELAYED');
+    expect(store.claimed?.notification.currentScheduledAt).toEqual(until);
+  });
+
+  it('leaves the message unacknowledged when a rule cannot decide', async () => {
+    const broken: Rule<NotificationRuleContext> = {
+      name: 'broken',
+      evaluate: () => Promise.reject(new Error('rules store unavailable')),
+    };
+    const { worker, store, provider } = build([broken]);
+
+    await expect(worker.handle(queued)).rejects.toThrow('rules store unavailable');
+    expect(provider.requests).toEqual([]);
+    expect(store.sent).toEqual([]);
+    expect(store.decided).toEqual([]);
   });
 });

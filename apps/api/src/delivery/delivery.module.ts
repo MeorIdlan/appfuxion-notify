@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { DeliveryRuntime } from './application/delivery-runtime.js';
+import { RulesModule } from '../rules/rules.module.js';
 import {
   DeliveryConsumer,
   DeliveryQueue,
@@ -24,6 +25,7 @@ import { RabbitEventPublisher } from '../outbox/rabbit-event.publisher.js';
  * test can swap any of them.
  */
 @Module({
+  imports: [RulesModule],
   providers: [
     { provide: DELIVERY_CONFIG, useFactory: (): DeliveryConfig => deliveryConfig() },
     { provide: DeliveryStore, useClass: PrismaDeliveryStore },

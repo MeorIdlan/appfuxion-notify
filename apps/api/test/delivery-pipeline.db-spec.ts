@@ -20,6 +20,8 @@ import { PrismaDeliveryStore } from '../src/delivery/infrastructure/prisma-deliv
 import { RabbitDeliveryConsumer } from '../src/delivery/infrastructure/rabbit/rabbit-delivery.consumer.js';
 import { RabbitDeliveryQueue } from '../src/delivery/infrastructure/rabbit/rabbit-delivery.queue.js';
 import { RedisRateLimiter } from '../src/delivery/infrastructure/redis/redis-rate-limiter.js';
+import { RuleEngine } from '../src/rules/domain/rule.js';
+import type { NotificationRuleContext } from '../src/rules/domain/contexts.js';
 import {
   DELIVERY_DEAD_LETTER_QUEUE,
   assertDeliveryTopology,
@@ -181,6 +183,7 @@ beforeAll(async () => {
     queue,
     limiter,
     new ChannelCircuitBreaker({ failureThreshold: 5, openMs: 30_000 }),
+    new RuleEngine<NotificationRuleContext>([]),
   );
 
   broker = await amqp.connect(config.rabbitUrl);

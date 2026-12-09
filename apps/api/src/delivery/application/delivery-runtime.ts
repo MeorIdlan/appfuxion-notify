@@ -7,6 +7,9 @@ import {
 } from '@nestjs/common';
 
 import { logEvent } from '../../observability/structured-log.js';
+import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
+import { RuleEngine } from '../../rules/domain/rule.js';
+import { NOTIFICATION_RULE_ENGINE } from '../../rules/rules.module.js';
 import { ChannelCircuitBreaker } from './circuit-breaker.js';
 import { DeliveryFeeder } from './delivery-feeder.js';
 import { DeliveryWorker } from './delivery-worker.js';
@@ -41,6 +44,7 @@ export class DeliveryRuntime implements OnApplicationBootstrap, OnModuleDestroy 
     limiter: RateLimiter,
     outbox: OutboxStore,
     publisher: EventPublisher,
+    @Inject(NOTIFICATION_RULE_ENGINE) rules: RuleEngine<NotificationRuleContext>,
     @Inject(DELIVERY_CONFIG) private readonly config: DeliveryConfig,
   ) {
     this.feeder = new DeliveryFeeder(store, queue, config);
@@ -54,6 +58,7 @@ export class DeliveryRuntime implements OnApplicationBootstrap, OnModuleDestroy 
         failureThreshold: config.breakerThreshold,
         openMs: config.breakerOpenMs,
       }),
+      rules,
     );
     this.relay = new OutboxRelay(outbox, publisher, {
       batchSize: config.outboxBatchSize,

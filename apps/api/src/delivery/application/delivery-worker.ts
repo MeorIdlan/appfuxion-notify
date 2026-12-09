@@ -1,6 +1,10 @@
-import { Logger } from '@nestjs/common';
+import { Inject, Logger } from '@nestjs/common';
 
 import { logEvent } from '../../observability/structured-log.js';
+import { renderTemplate } from '../../shared/domain/render-template.js';
+import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
+import { NOTIFICATION_RULE_ENGINE } from '../../rules/rules.module.js';
+import { RuleEngine, type RuleDecision } from '../../rules/domain/rule.js';
 import type { ChannelCircuitBreaker } from './circuit-breaker.js';
 import { ProviderError } from './ports.js';
 import type {
@@ -14,7 +18,6 @@ import type {
   QueuedDelivery,
   RateLimiter,
 } from './ports.js';
-import { renderTemplate } from './render-template.js';
 
 /**
  * The delivery worker (FR-12, FR-13). One message is one job: claim it, call the channel's
@@ -31,6 +34,8 @@ export class DeliveryWorker {
     private readonly queue: DeliveryQueue,
     private readonly limiter: RateLimiter,
     private readonly breaker: ChannelCircuitBreaker,
+    @Inject(NOTIFICATION_RULE_ENGINE)
+    private readonly rules: RuleEngine<NotificationRuleContext>,
   ) {}
 
   start(): void {
@@ -71,6 +76,16 @@ export class DeliveryWorker {
     }
 
     let result: ProviderResult;
+
+    // The rule engine decides on the claimed message, before any provider work: a rule that
+    // skips, discards or defers ends the attempt here and persists its decision, which is
+    // the one place a rule can change a job's state.
+    const decision = await this.rules.evaluate(this.ruleContextFor(claimed));
+
+    if (decision.action !== 'ALLOW') {
+      await this.recordRuleDecision(claimed, decision);
+      return;
+    }
 
     try {
       result = await this.provider.send(this.requestFor(claimed));
@@ -188,8 +203,6 @@ export class DeliveryWorker {
   }
 
   private requestFor(claimed: ClaimedDelivery): ProviderRequest {
-    const values = { recipientId: claimed.recipient.recipientId };
-
     return {
       channel: claimed.channel,
       tenantId: claimed.tenantId,
@@ -204,8 +217,73 @@ export class DeliveryWorker {
         phone: claimed.recipient.phone,
       },
       subject: claimed.campaignName,
-      body: renderTemplate(claimed.template, values),
+      body: this.bodyFor(claimed),
     };
+  }
+
+  /** The message exactly as the provider would receive it; dedup fingerprints this. */
+  private bodyFor(claimed: ClaimedDelivery): string {
+    return renderTemplate(claimed.template, { recipientId: claimed.recipient.recipientId });
+  }
+
+  private ruleContextFor(claimed: ClaimedDelivery): NotificationRuleContext {
+    return {
+      tenantId: claimed.tenantId,
+      campaignId: claimed.campaignId,
+      jobId: claimed.jobId,
+      attempt: claimed.attempt,
+      channel: claimed.channel,
+      recipient: claimed.recipient,
+      template: claimed.template,
+      body: this.bodyFor(claimed),
+      now: new Date(),
+    };
+  }
+
+  /**
+   * Applies a rule's decision to the aggregate and persists it in one transaction. A SKIP
+   * and a DISCARD are terminal and raise their own event; a DELAY keeps the message and its
+   * retry budget for the feeder to pick up at its scheduled moment.
+   */
+  private async recordRuleDecision(
+    claimed: ClaimedDelivery,
+    decision: RuleDecision,
+  ): Promise<void> {
+    switch (decision.action) {
+      case 'ALLOW':
+        return;
+      case 'SKIP':
+        claimed.notification.skip(decision.reason);
+        break;
+      case 'DISCARD':
+        claimed.notification.discard(decision.reason);
+        break;
+      case 'DELAY':
+        if (decision.delayUntil === undefined) {
+          throw new Error(`rule ${decision.rule} returned DELAY without delayUntil`);
+        }
+        claimed.notification.defer(decision.delayUntil);
+        break;
+      case 'REJECT':
+        throw new Error(`rule ${decision.rule} cannot reject one notification`);
+    }
+
+    await this.store.recordRuleDecision(claimed);
+
+    logEvent(this.logger, `delivery.rule.${decision.action.toLowerCase()}`, {
+      tenantId: claimed.tenantId,
+      campaignId: claimed.campaignId,
+      notificationId: claimed.jobId,
+      retryCount: claimed.notification.currentRetryCount,
+      status: claimed.notification.currentStatus,
+      channel: claimed.channel,
+      correlationId: claimed.correlationId,
+      rule: decision.rule,
+      reason: decision.reason,
+      ...(decision.delayUntil === undefined
+        ? {}
+        : { scheduledAt: decision.delayUntil.toISOString() }),
+    });
   }
 }
 

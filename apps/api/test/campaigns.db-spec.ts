@@ -11,6 +11,9 @@ import { CreateCampaign } from '../src/campaigns/application/create-campaign.js'
 import { Campaign } from '../src/campaigns/domain/campaign.js';
 import { RecipientRow } from '../src/campaigns/domain/recipient-row.js';
 import { TenantId } from '../src/shared/domain/tenant-id.js';
+import { RuleEngine } from '../src/rules/domain/rule.js';
+import type { RuleDecision } from '../src/rules/domain/rule.js';
+import type { NotificationRuleContext } from '../src/rules/domain/contexts.js';
 import { CsvRecipientParser } from '../src/campaigns/infrastructure/csv-recipient-parser.js';
 import { PrismaCampaignRepository } from '../src/campaigns/infrastructure/prisma-campaign.repository.js';
 import { AppModule } from '../src/app.module.js';
@@ -107,6 +110,52 @@ describe('PrismaCampaignRepository', () => {
     expect(await prisma.notificationJob.count({ where: { campaignId: campaign.id } })).toBe(2);
   });
 
+  it('stores a rule refusal as its own status and raises the matching event', async () => {
+    const tenantId = await seedTenant('rules');
+    const campaign = emailCampaign(tenantId);
+    const refusals: RuleDecision[] = [
+      { action: 'ALLOW', rule: 'engine', reason: 'no rule objected' },
+      { action: 'SKIP', rule: 'suppression', reason: 'recipient opted out' },
+      { action: 'DISCARD', rule: 'dedup', reason: 'sent in the last 5 minutes' },
+      {
+        action: 'DELAY',
+        rule: 'quiet-hours',
+        reason: 'quiet hours',
+        delayUntil: new Date('2026-12-10T08:00:00Z'),
+      },
+    ];
+
+    await repository.create(campaign);
+    await repository.appendBatch(
+      campaign,
+      [row('r1'), row('r2'), row('r3'), row('r4')],
+      null,
+      refusals,
+    );
+
+    const jobs = await prisma.notificationJob.findMany({
+      where: { campaignId: campaign.id },
+      orderBy: { idempotencyKey: 'asc' },
+    });
+    const byStatus = Object.fromEntries(jobs.map((job) => [job.status, job]));
+
+    expect(Object.keys(byStatus).sort()).toEqual(['DELAYED', 'DISCARDED', 'PENDING', 'SKIPPED']);
+    expect(byStatus.DELAYED?.scheduledAt).toEqual(new Date('2026-12-10T08:00:00Z'));
+
+    const events = await prisma.outboxEvent.findMany({
+      where: { aggregateId: { in: [byStatus.SKIPPED?.id ?? '', byStatus.DISCARDED?.id ?? ''] } },
+    });
+
+    expect(events.map((event) => event.type).sort()).toEqual([
+      'NotificationDiscarded',
+      'NotificationSkipped',
+    ]);
+    expect(events.find((event) => event.type === 'NotificationSkipped')?.payload).toMatchObject({
+      reason: 'recipient opted out',
+      rule: 'suppression',
+    });
+  });
+
   it('discards a campaign and everything hanging off it', async () => {
     const tenantId = await seedTenant('acme');
     const campaign = emailCampaign(tenantId);
@@ -164,6 +213,7 @@ describe('CreateCampaign against Postgres', () => {
     const instrumented = new CreateCampaign(
       new InstrumentedRepository(prisma),
       new CsvRecipientParser(),
+      new RuleEngine<NotificationRuleContext>([]),
     );
 
     const source = (async function* generate() {
@@ -986,6 +1036,7 @@ describe('transactional outbox', () => {
     const useCase = new CreateCampaign(
       new PrismaCampaignRepository(prisma),
       new CsvRecipientParser(),
+      new RuleEngine<NotificationRuleContext>([]),
     );
 
     const snapshot = await useCase.execute({

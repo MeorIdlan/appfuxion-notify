@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { Campaign } from '../domain/campaign.js';
 import { TenantId } from '../../shared/domain/tenant-id.js';
+import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
+import { RuleEngine, type Rule, type RuleDecision } from '../../rules/domain/rule.js';
 import { CsvRecipientParser } from '../infrastructure/csv-recipient-parser.js';
 import { CreateCampaign, type CreateCampaignCommand } from './create-campaign.js';
 import type { CampaignPageResult } from './campaign-page.js';
@@ -14,6 +16,7 @@ const tenantId = TenantId.create('6b17db32-f358-45c1-8a4f-0d5c3c5f0f11');
 class FakeRepository extends CampaignRepository {
   readonly created: Campaign[] = [];
   readonly batches: number[] = [];
+  readonly decisions: (readonly RuleDecision[])[] = [];
   finished: Campaign | null = null;
   discarded: string[] = [];
   failOnAppend: Error | null = null;
@@ -23,11 +26,17 @@ class FakeRepository extends CampaignRepository {
     return Promise.resolve();
   }
 
-  appendBatch(_campaign: Campaign, rows: { recipientId: string }[]): Promise<BatchWriteResult> {
+  appendBatch(
+    _campaign: Campaign,
+    rows: { recipientId: string }[],
+    _correlationId?: string | null,
+    decisions: readonly RuleDecision[] = [],
+  ): Promise<BatchWriteResult> {
     if (this.failOnAppend) {
       return Promise.reject(this.failOnAppend);
     }
     this.batches.push(rows.length);
+    this.decisions.push(decisions);
     return Promise.resolve({ recipients: rows.length, jobs: rows.length });
   }
 
@@ -67,8 +76,12 @@ function command(
   };
 }
 
-function useCase(repository: FakeRepository) {
-  return new CreateCampaign(repository, new CsvRecipientParser());
+function useCase(repository: FakeRepository, rules: Rule<NotificationRuleContext>[] = []) {
+  return new CreateCampaign(
+    repository,
+    new CsvRecipientParser(),
+    new RuleEngine<NotificationRuleContext>(rules),
+  );
 }
 
 describe('CreateCampaign', () => {
@@ -169,5 +182,43 @@ describe('CreateCampaign', () => {
       ),
     ).rejects.toThrow(/scheduleTime/);
     expect(repository.created).toHaveLength(0);
+  });
+
+  it('hands every row its rule decision and still counts the recipient', async () => {
+    const repository = new FakeRepository();
+    const skipSecond: Rule<NotificationRuleContext> = {
+      name: 'suppression',
+      evaluate: (context) =>
+        context.recipient.recipientId === 'r2'
+          ? { action: 'SKIP', reason: 'recipient opted out' }
+          : null,
+    };
+
+    const snapshot = await useCase(repository, [skipSecond]).execute(
+      command(['r1,p1@example.com,', 'r2,p2@example.com,', 'r3,p3@example.com,']),
+    );
+
+    expect(repository.decisions).toHaveLength(1);
+    expect(repository.decisions[0]?.map((decision) => decision.action)).toEqual([
+      'ALLOW',
+      'SKIP',
+      'ALLOW',
+    ]);
+    expect(repository.decisions[0]?.[1]).toMatchObject({ rule: 'suppression' });
+    expect(snapshot.totalRecipients).toBe(3);
+  });
+
+  it('fails the upload when a rule cannot decide', async () => {
+    const repository = new FakeRepository();
+    const broken: Rule<NotificationRuleContext> = {
+      name: 'broken',
+      evaluate: () => Promise.reject(new Error('suppression store unavailable')),
+    };
+
+    await expect(
+      useCase(repository, [broken]).execute(command(['r1,p1@example.com,'])),
+    ).rejects.toThrow('suppression store unavailable');
+    expect(repository.discarded).toHaveLength(1);
+    expect(repository.finished).toBeNull();
   });
 });

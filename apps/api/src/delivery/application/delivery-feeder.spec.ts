@@ -77,6 +77,10 @@ class FakeStore extends DeliveryStore {
   recordDeferred(): Promise<void> {
     return Promise.resolve();
   }
+
+  recordRuleDecision(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 class FakeQueue extends DeliveryQueue {

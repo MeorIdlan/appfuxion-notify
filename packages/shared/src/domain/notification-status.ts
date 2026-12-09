@@ -23,7 +23,8 @@ const NOTIFICATION_TRANSITIONS: Readonly<
   Record<NotificationStatus, readonly NotificationStatus[]>
 > = {
   PENDING: ['PROCESSING', 'SKIPPED', 'DELAYED', 'DISCARDED'],
-  PROCESSING: ['SENT', 'FAILED', 'DELAYED'],
+  // A rule runs on a claimed message, so a refusal from PROCESSING is legal too.
+  PROCESSING: ['SENT', 'FAILED', 'DELAYED', 'SKIPPED', 'DISCARDED'],
   SENT: [],
   FAILED: ['PROCESSING', 'PENDING'],
   SKIPPED: [],

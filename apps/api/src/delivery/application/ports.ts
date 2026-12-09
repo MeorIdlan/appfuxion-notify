@@ -104,6 +104,13 @@ export abstract class DeliveryStore {
   abstract recordFailure(claimed: ClaimedDelivery, error: ProviderError): Promise<void>;
 
   /**
+   * Persists a rule engine decision (FR-30) - a SKIP, DISCARD or DELAY - with the status
+   * change, the scheduled moment and the events in one transaction, so a decision can never
+   * be half-stored.
+   */
+  abstract recordRuleDecision(claimed: ClaimedDelivery): Promise<void>;
+
+  /**
    * Persists the rule engine's or the breaker's deferral: the job is DELAYED until its
    * scheduledAt, and the feeder picks it up when it is due (FR-22, FR-26).
    */

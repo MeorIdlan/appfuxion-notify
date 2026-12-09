@@ -1,9 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { logEvent } from '../../observability/structured-log.js';
+import { renderTemplate } from '../../shared/domain/render-template.js';
 import { Campaign, type CampaignSnapshot } from '../domain/campaign.js';
 import { DomainValidationError } from '../../shared/domain/errors.js';
 import type { TenantId } from '../../shared/domain/tenant-id.js';
+import type { RecipientRow } from '../domain/recipient-row.js';
+import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
+import { RuleEngine, type RuleDecision } from '../../rules/domain/rule.js';
+import { NOTIFICATION_RULE_ENGINE } from '../../rules/rules.module.js';
 import { CsvRecipientParser, CsvValidationError } from '../infrastructure/csv-recipient-parser.js';
 import { CampaignRepository } from './ports.js';
 
@@ -35,6 +40,8 @@ export class CreateCampaign {
   constructor(
     private readonly campaigns: CampaignRepository,
     private readonly parser: CsvRecipientParser,
+    @Inject(NOTIFICATION_RULE_ENGINE)
+    private readonly notificationRules: RuleEngine<NotificationRuleContext>,
   ) {}
 
   async execute(command: CreateCampaignCommand): Promise<CampaignSnapshot> {
@@ -54,8 +61,21 @@ export class CreateCampaign {
 
       for await (const batch of this.parser.readBatches(command.csv, campaign.channel)) {
         rows += batch.length;
-        const written = await this.campaigns.appendBatch(campaign, batch, command.correlationId);
+
+        // The same engine the worker runs, at the moment FR-25 needs it: before the job is
+        // written, so an opted-out recipient is stored SKIPPED and can never be leased.
+        const decisions = await this.notificationRules.evaluateMany(
+          batch.map((row) => this.contextFor(campaign, row)),
+        );
+
+        const written = await this.campaigns.appendBatch(
+          campaign,
+          batch,
+          command.correlationId,
+          decisions,
+        );
         campaign.recordAccepted(written.recipients);
+        this.logDeclined(campaign, decisions);
       }
 
       if (rows === 0) {
@@ -90,6 +110,43 @@ export class CreateCampaign {
 
       throw error;
     }
+  }
+
+  private contextFor(campaign: Campaign, row: RecipientRow): NotificationRuleContext {
+    return {
+      tenantId: campaign.tenantId.value,
+      campaignId: campaign.id,
+      jobId: null,
+      attempt: 1,
+      channel: campaign.channel,
+      recipient: {
+        recipientId: row.recipientId,
+        email: row.email?.value ?? null,
+        phone: row.phone?.value ?? null,
+      },
+      template: campaign.template,
+      body: renderTemplate(campaign.template, { recipientId: row.recipientId }),
+      now: new Date(),
+    };
+  }
+
+  /** One line per batch that a rule touched, so an ingest is diagnosable without the DB. */
+  private logDeclined(campaign: Campaign, decisions: readonly RuleDecision[]): void {
+    const declined = decisions.filter((decision) => decision.action !== 'ALLOW');
+
+    if (declined.length === 0) {
+      return;
+    }
+
+    logEvent(this.logger, 'campaign.ingest.rules', {
+      tenantId: campaign.tenantId.value,
+      campaignId: campaign.id,
+      status: campaign.currentStatus,
+      skipped: declined.filter((decision) => decision.action === 'SKIP').length,
+      discarded: declined.filter((decision) => decision.action === 'DISCARD').length,
+      delayed: declined.filter((decision) => decision.action === 'DELAY').length,
+      rules: [...new Set(declined.map((decision) => decision.rule))].join(','),
+    });
   }
 }
 

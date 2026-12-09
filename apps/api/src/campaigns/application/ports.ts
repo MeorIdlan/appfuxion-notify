@@ -1,6 +1,7 @@
 import type { Campaign } from '../domain/campaign.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
 import type { TenantId } from '../../shared/domain/tenant-id.js';
+import type { RuleDecision } from '../../rules/domain/rule.js';
 import type { CampaignStatus } from '@appfuxion/shared';
 import type { CampaignMeasurement } from './campaign-metrics.js';
 import type { CampaignPageQuery, CampaignPageResult } from './campaign-page.js';
@@ -20,6 +21,7 @@ export abstract class CampaignRepository {
     campaign: Campaign,
     rows: RecipientRow[],
     correlationId?: string | null,
+    decisions?: readonly RuleDecision[],
   ): Promise<BatchWriteResult>;
   abstract finish(campaign: Campaign): Promise<void>;
   abstract discard(campaignId: string): Promise<void>;

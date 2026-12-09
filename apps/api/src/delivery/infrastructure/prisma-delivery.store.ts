@@ -162,16 +162,22 @@ export class PrismaDeliveryStore extends DeliveryStore {
   }
 
   override async recordDeferred(claimed: ClaimedDelivery): Promise<void> {
+    await this.recordRuleDecision(claimed);
+  }
+
+  /** One write path for every rule decision: status, schedule, event and campaign settle. */
+  override async recordRuleDecision(claimed: ClaimedDelivery): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.notificationJob.update({
         where: { id: claimed.jobId },
         data: {
-          status: 'DELAYED',
+          status: claimed.notification.currentStatus,
           scheduledAt: claimed.notification.currentScheduledAt,
         },
       });
 
       await appendEvents(tx, claimed.notification.pullEvents());
+      await settleCampaign(tx, claimed);
     });
   }
 
