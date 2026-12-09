@@ -136,19 +136,22 @@ The requirement's largest case, stage by stage, with the numbers each stage actu
 1. **Upload.** `POST /campaigns` receives a streamed multipart CSV. A parser reads it row by row; the
    request never buffers the file. At roughly 20,000 rows a second for validation, two million rows
    take **~100 seconds** of parsing, with flat memory.
-2. **Persist.** Rows are written in batches of 5,000 inside transactions that also append an outbox
-   row: about **800 statements for 4M rows** (2M recipients + 2M jobs). That is a few minutes on a
+2. **Persist.** Rows are written in batches of 500 inside transactions that also append an outbox
+   row: about **8,000 statements for 4M rows** (2M recipients + 2M jobs). That is a few minutes on a
    modest box and around a minute on a tuned primary. Campaign counters live on the campaign row, so
    nothing has to aggregate jobs later.
 3. **Feed the queue in waves.** The feeder reads due jobs from `notification_jobs` on the
-   `(status, scheduled_at)` index in batches of 5,000 and publishes them with publisher confirms, at
-   the rate the quota allows. Two million messages are never in the broker at once: the queue holds
-   minutes of work, so a broker restart is cheap and memory is bounded by design rather than by luck.
+   `(status, scheduled_at)` index in batches of `DELIVERY_FEED_BATCH` (200) and publishes them
+   with publisher confirms, at the rate the quota allows. Two million messages are never in the
+   broker at once: the queue holds minutes of work, so a broker restart is cheap and memory is
+   bounded by design rather than by luck.
 4. **Deliver.** Workers claim by channel and call the provider inside its bucket. At 100/min per
    account one account finishes 2M in about **14 days**, so the plan is a schedule the customer can
    see — spread across channels, accounts and the agreed send window.
-5. **Report.** Statuses and counters are written back per batch of results; the dashboard polls, so a
-   row update never triggers a per-user websocket storm.
+5. **Report.** Statuses and counters are written back as each outcome commits; the dashboard polls,
+   so a row update never triggers a per-user websocket storm. `GET /campaigns/:id` states the
+   **estimated finish time** from the work still queued and the capacity the platform may spend,
+   rather than from the campaign's observed rate (`docs/scaling.md` §1, §6).
 
 ### 3.3 Queues, workers and back-pressure
 

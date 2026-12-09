@@ -64,6 +64,7 @@ function deliveryConfigFor(providerBaseUrl: string): DeliveryConfig {
     redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
     rateLimitPerMinute: 100,
     rateLimitWindowMs: 60_000,
+    accountsPerChannel: 1,
     rateLimitMaxWaitMs: 30_000,
     breakerThreshold: 5,
     breakerOpenMs: 30_000,

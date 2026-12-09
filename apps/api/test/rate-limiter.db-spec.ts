@@ -22,6 +22,7 @@ function config(overrides: Partial<DeliveryConfig> = {}): DeliveryConfig {
     redisUrl,
     rateLimitPerMinute: 2,
     rateLimitWindowMs: 300,
+    accountsPerChannel: 1,
     rateLimitMaxWaitMs: 3_000,
     breakerThreshold: 5,
     breakerOpenMs: 30_000,

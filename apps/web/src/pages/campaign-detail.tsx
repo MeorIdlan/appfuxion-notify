@@ -157,6 +157,15 @@ export function CampaignDetailPage() {
                 </>
               )}
             </p>
+            {metrics.estimatedFinishAt !== null && (
+              <p className="mt-1 text-caption text-ink-muted">
+                Estimated finish{' '}
+                <time dateTime={metrics.estimatedFinishAt}>
+                  {formatDateTime(metrics.estimatedFinishAt)}
+                </time>{' '}
+                if it has the channel to itself
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

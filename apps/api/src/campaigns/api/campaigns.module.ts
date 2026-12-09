@@ -5,6 +5,7 @@ import { GetCampaign } from '../application/get-campaign.js';
 import { ListCampaigns } from '../application/list-campaigns.js';
 import { RetryCampaignFailuresService } from '../application/retry-campaign-failures.js';
 import { CampaignRepository } from '../application/ports.js';
+import { DeliveryModule } from '../../delivery/delivery.module.js';
 import { TenantDirectory } from '../../shared/application/tenant-directory.js';
 import { RulesModule } from '../../rules/rules.module.js';
 import { CampaignsController } from './campaigns.controller.js';
@@ -14,7 +15,9 @@ import { PrismaCampaignRepository } from '../infrastructure/prisma-campaign.repo
 import { PrismaTenantDirectory } from '../../shared/infrastructure/prisma-tenant.directory.js';
 
 @Module({
-  imports: [RulesModule],
+  // The detail read model states a finish estimate from the delivery capacity (FR-31), and
+  // DELIVERY_CONFIG is that one source of truth - hence the import rather than a second copy.
+  imports: [RulesModule, DeliveryModule],
   controllers: [CampaignsController],
   providers: [
     CreateCampaign,

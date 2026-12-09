@@ -1,6 +1,7 @@
 import { NOTIFICATION_STATUSES, type NotificationStatus } from '@appfuxion/shared';
 
 import type { CampaignSnapshot } from '../domain/campaign.js';
+import { estimateFinishAt, remainingDeliveries, type FinishCapacity } from './campaign-eta.js';
 
 export interface FailureReasonCount {
   reason: string;
@@ -18,6 +19,11 @@ export interface CampaignMetrics {
   statusCounts: Record<NotificationStatus, number>;
   /** The most common failure reasons, largest first. */
   errorBreakdown: FailureReasonCount[];
+  /**
+   * When the remaining work is expected to be done at the platform's full capacity (FR-31),
+   * or null when there is nothing left to send or no capacity to send it with.
+   */
+  estimatedFinishAt: Date | null;
 }
 
 export interface CampaignDetails {
@@ -40,10 +46,14 @@ const ERROR_BREAKDOWN_LIMIT = 5;
 /**
  * Turns raw counts into the metrics block (FR-9, FR-5): a rate the dashboard can draw, a
  * retry queue it can size, and an error breakdown it can label without another request.
+ *
+ * `capacity` is optional because the estimate is a statement about the platform, not about
+ * the campaign: without a known capacity the honest value is null, never a guess.
  */
 export function summariseMetrics(
   totalRecipients: number,
   measurement: Omit<CampaignMeasurement, 'campaign'>,
+  capacity?: FinishCapacity,
 ): CampaignMetrics {
   const statusCounts = Object.fromEntries(
     NOTIFICATION_STATUSES.map((status) => [status, measurement.statusCounts[status] ?? 0]),
@@ -57,6 +67,14 @@ export function summariseMetrics(
     errorBreakdown: [...measurement.failures]
       .sort((left, right) => right.count - left.count)
       .slice(0, ERROR_BREAKDOWN_LIMIT),
+    estimatedFinishAt:
+      capacity === undefined
+        ? null
+        : estimateFinishAt(
+            remainingDeliveries(statusCounts),
+            capacity.startsAt,
+            capacity.perMinute,
+          ),
   };
 }
 

@@ -28,6 +28,12 @@ export interface DeliveryConfig {
   rateLimitPerMinute: number;
   /** The window the bucket refills over. */
   rateLimitWindowMs: number;
+  /**
+   * Provider accounts behind each channel (FR-31). The bucket rate is per account, so the
+   * platform's ceiling is `rateLimitPerMinute × accountsPerChannel`; the finish estimate and
+   * the backlog bound are computed from that, not from a measured rate.
+   */
+  accountsPerChannel: number;
   /** How long a worker may wait for a token before giving the message back. */
   rateLimitMaxWaitMs: number;
   /** Consecutive retryable failures before a channel's circuit opens (FR-22). */
@@ -53,6 +59,7 @@ const DEFAULTS = {
   redisUrl: 'redis://localhost:6379',
   rateLimitPerMinute: 100,
   rateLimitWindowMs: 60_000,
+  accountsPerChannel: 1,
   rateLimitMaxWaitMs: 30_000,
   breakerThreshold: 5,
   breakerOpenMs: 30_000,
@@ -80,6 +87,7 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
       DEFAULTS.rateLimitPerMinute,
     ),
     rateLimitWindowMs: readInteger(env.DELIVERY_RATE_LIMIT_WINDOW_MS, DEFAULTS.rateLimitWindowMs),
+    accountsPerChannel: readInteger(env.DELIVERY_ACCOUNTS_PER_CHANNEL, DEFAULTS.accountsPerChannel),
     rateLimitMaxWaitMs: readInteger(
       env.DELIVERY_RATE_LIMIT_MAX_WAIT_MS,
       DEFAULTS.rateLimitMaxWaitMs,

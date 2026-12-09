@@ -42,6 +42,7 @@ function details(overrides: Partial<CampaignDetails['metrics']> = {}): CampaignD
         { reason: 'Provider timeout', count: 412 },
         { reason: 'Recipient address rejected', count: 288 },
       ],
+      estimatedFinishAt: null,
       ...overrides,
     },
   };
@@ -133,6 +134,16 @@ describe('CampaignDetailPage', () => {
     expect(screen.getByText('1,148/min')).toBeInTheDocument();
     expect(screen.getAllByText('1,139').length).toBeGreaterThan(0);
     expect(screen.getAllByText('212').length).toBeGreaterThan(0);
+  });
+
+  it('states the finish estimate only while there is work left to send', async () => {
+    mockApi({ detail: () => details({ estimatedFinishAt: '2026-12-18T09:12:00.000Z' }) });
+    renderPage();
+
+    await screen.findByRole('heading', { name: 'December restock', level: 1 });
+
+    expect(screen.getByText(/estimated finish/i)).toBeInTheDocument();
+    expect(screen.getByText(/if it has the channel to itself/i)).toBeInTheDocument();
   });
 
   it('breaks the notification statuses and the failures down', async () => {

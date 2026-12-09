@@ -37,6 +37,11 @@ export interface CampaignMetrics {
   statusCounts: Record<NotificationStatus, number>;
   /** The most common failure reasons, largest first. */
   errorBreakdown: FailureReasonCount[];
+  /**
+   * When the remaining work is expected to finish at the platform's full capacity, or null
+   * when nothing is left or there is no capacity to spend (FR-31).
+   */
+  estimatedFinishAt: string | null;
 }
 
 export interface CampaignDetails {

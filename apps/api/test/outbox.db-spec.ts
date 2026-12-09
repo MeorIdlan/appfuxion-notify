@@ -29,6 +29,7 @@ function config(overrides: Partial<DeliveryConfig> = {}): DeliveryConfig {
     redisUrl: 'redis://unused',
     rateLimitPerMinute: 100,
     rateLimitWindowMs: 60_000,
+    accountsPerChannel: 1,
     rateLimitMaxWaitMs: 30_000,
     breakerThreshold: 5,
     breakerOpenMs: 30_000,
