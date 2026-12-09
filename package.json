@@ -27,7 +27,7 @@
     "format:check": "prettier --check .",
     "test": "npm run test:design && npm run build --workspace @appfuxion/shared && npm run test --workspaces --if-present",
     "test:design": "node --test design/tokens.test.mjs design/usage.test.mjs",
-    "benchmark": "tsx --tsconfig tools/tsconfig.json tools/benchmark/index.ts",
+    "benchmark": "tsx --tsconfig apps/api/tsconfig.json tools/benchmark/index.ts",
     "db:migrate": "npm run db:migrate --workspace @appfuxion/api",
     "db:deploy": "npm run db:deploy --workspace @appfuxion/api",
     "db:seed": "npm run db:seed --workspace @appfuxion/api",

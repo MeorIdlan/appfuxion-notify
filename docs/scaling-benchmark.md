@@ -113,6 +113,7 @@ Two costs outside the measured path are worth recording because they are real at
   `workers ≈ quota ÷ (prefetch ÷ latency)`.
 - The queue high-water mark is now derived from the measured rate and the lease (the lease-expiry
   finding above), and the retention index for `recipients.campaignId` is its own card.
+
 ## 6. How the numbers were produced
 
 - Ingest drives the real `CreateCampaign` use case: streamed CSV, validation, the rule pipeline, the
@@ -125,6 +126,12 @@ Two costs outside the measured path are worth recording because they are real at
   second run's messages and make a healthy run look like a failure.
 - The provider latency and prefetch are printed with every result; the quota is printed as raised
   and why.
+- Run it through `npm run benchmark`, never `tsx` directly: the script hands tsx the API's tsconfig,
+  because Nest's parameter decorators need it and tsx applies one tsconfig to every module it loads.
+- The delivery run drains **whatever else is due** in that database, because a shared queue does not
+  know which campaign is being measured: a leftover `PENDING` job from an earlier ingest run is
+  published too, which shows up as `published` exceeding the run's own row count. Run it against a
+  clean workspace database when the numbers need to be attributable to one campaign.
 - Raw samples (delivered, published and backlog every 500 ms) are written to `.scratchpad/` for each
   run and are not committed; the table above is the summary they produce.
 - A run leaves its campaign behind by default: deleting 200k rows costs more than the run itself
