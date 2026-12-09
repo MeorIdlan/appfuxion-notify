@@ -39,6 +39,7 @@ let config: DeliveryConfig;
 let store: PrismaDeliveryStore;
 let queue: RabbitDeliveryQueue;
 let consumer: RabbitDeliveryConsumer;
+let worker: DeliveryWorker;
 let feeder: DeliveryFeeder;
 let consuming: Promise<void>;
 let broker: ChannelModel;
@@ -162,7 +163,7 @@ beforeAll(async () => {
   queue = new RabbitDeliveryQueue(config);
   consumer = new RabbitDeliveryConsumer(config);
   feeder = new DeliveryFeeder(store, queue, config);
-  const worker = new DeliveryWorker(store, consumer, new HttpProviderClient(config), queue);
+  worker = new DeliveryWorker(store, consumer, new HttpProviderClient(config), queue);
 
   broker = await amqp.connect(config.rabbitUrl);
   brokerChannel = await broker.createChannel();
@@ -248,6 +249,30 @@ describe('delivery pipeline', () => {
     expect(details.metrics.statusCounts.SENT).toBe(3);
     expect(details.metrics.throughputPerMinute).toBe(3);
     expect(details.metrics.deliveryRate).toBe(1);
+  });
+
+  it('delivers a message once when the same job is handed to the worker twice', async () => {
+    const seeded = await seedCampaign(1);
+    const job = await prisma.notificationJob.findFirstOrThrow({
+      where: { campaignId: seeded.campaignId },
+    });
+    const queued = {
+      jobId: job.id,
+      tenantId: seeded.tenantId,
+      campaignId: seeded.campaignId,
+      channel: 'EMAIL' as const,
+      retryCount: 0,
+      correlationId: null,
+    };
+
+    await worker.handle(queued);
+    await worker.handle(queued);
+
+    await expect(prisma.deliveryAttempt.count({ where: { jobId: job.id } })).resolves.toBe(1);
+    await expect(prisma.providerMessage.count({ where: { jobId: job.id } })).resolves.toBe(1);
+
+    const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: seeded.campaignId } });
+    expect(campaign.sentCount).toBe(1);
   });
 
   it('does not deliver the same job twice when the feeder sees it again', async () => {

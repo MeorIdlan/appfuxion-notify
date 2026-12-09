@@ -40,6 +40,8 @@ export interface ProviderResult {
   messageId: string;
   provider: string;
   acceptedAt: Date;
+  /** True when the provider recognised the idempotency key and did not send twice. */
+  duplicate: boolean;
 }
 
 /** A provider refusal. `retryable` decides between a retry and a terminal failure. */

@@ -98,7 +98,12 @@ class FakeStore extends DeliveryStore {
 
 class FakeProvider extends ProviderClient {
   readonly requests: ProviderRequest[] = [];
-  result: ProviderResult = { messageId: 'm-1', provider: 'email', acceptedAt: new Date() };
+  result: ProviderResult = {
+    messageId: 'm-1',
+    provider: 'email',
+    acceptedAt: new Date(),
+    duplicate: false,
+  };
   error: Error | null = null;
 
   send(request: ProviderRequest): Promise<ProviderResult> {
@@ -172,6 +177,22 @@ describe('DeliveryWorker', () => {
     expect(delivery?.notification.currentStatus).toBe('SENT');
     expect(store.sent).toHaveLength(1);
     expect(store.sent[0]?.result.messageId).toBe('m-1');
+    expect(store.failures).toEqual([]);
+  });
+
+  it('records a duplicate receipt as a send, not a second message', async () => {
+    const { worker, store, provider } = build();
+    provider.result = {
+      messageId: 'm-original',
+      provider: 'email',
+      acceptedAt: new Date(),
+      duplicate: true,
+    };
+
+    await worker.handle(queued);
+
+    expect(store.claimed?.notification.currentStatus).toBe('SENT');
+    expect(store.sent[0]?.result).toMatchObject({ messageId: 'm-original', duplicate: true });
     expect(store.failures).toEqual([]);
   });
 

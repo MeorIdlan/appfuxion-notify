@@ -130,4 +130,28 @@ describe('POST /provider/:channel/send', () => {
     expect(refused.headers['retry-after']).toBeDefined();
     expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
   });
+
+  it('does not send twice for the same idempotency key', async () => {
+    const body = payload();
+    const url = '/provider/push/send';
+
+    const first = await request(app.getHttpServer())
+      .post(url)
+      .set('idempotency-key', 'key-duplicate')
+      .send(body)
+      .expect(202);
+    const second = await request(app.getHttpServer())
+      .post(url)
+      .set('idempotency-key', 'key-duplicate')
+      .send(body)
+      .expect(202);
+
+    const original = first.body as { messageId: string };
+    const repeated = second.body as { messageId: string; duplicate: boolean };
+
+    expect(repeated).toMatchObject({ messageId: original.messageId, duplicate: true });
+    await expect(
+      prisma.providerMessage.count({ where: { idempotencyKey: 'key-duplicate' } }),
+    ).resolves.toBe(1);
+  });
 });

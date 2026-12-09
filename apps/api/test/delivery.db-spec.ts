@@ -248,6 +248,7 @@ describe('PrismaDeliveryStore outcomes', () => {
       messageId: 'provider-1',
       provider: 'email',
       acceptedAt: new Date(),
+      duplicate: false,
     });
 
     const job = await prisma.notificationJob.findUniqueOrThrow({ where: { id: seeded.jobId } });
@@ -369,6 +370,7 @@ describe('campaign progress', () => {
         messageId: randomUUID(),
         provider: 'email',
         acceptedAt: new Date(),
+        duplicate: false,
       });
       return;
     }

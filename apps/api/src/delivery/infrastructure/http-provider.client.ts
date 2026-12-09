@@ -12,6 +12,7 @@ interface ProviderResponse {
   messageId?: string;
   provider?: string;
   status?: string;
+  duplicate?: boolean;
 }
 
 /**
@@ -72,6 +73,7 @@ export class HttpProviderClient extends ProviderClient {
       messageId: body.messageId,
       provider: body.provider ?? provider,
       acceptedAt: new Date(),
+      duplicate: body.duplicate === true,
     };
   }
 }

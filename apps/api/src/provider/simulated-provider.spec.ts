@@ -13,6 +13,20 @@ class FakePrisma {
       this.rows.push(data);
       return Promise.resolve(data);
     },
+    findFirst: ({
+      where,
+    }: {
+      where: { tenantId: string; idempotencyKey: string | null; status: string };
+    }): Promise<{ id: string } | null> => {
+      const found = this.rows.find(
+        (row) =>
+          row.tenantId === where.tenantId &&
+          row.idempotencyKey === where.idempotencyKey &&
+          row.status === where.status,
+      );
+
+      return Promise.resolve(found === undefined ? null : { id: found.id as string });
+    },
   };
 }
 
@@ -120,7 +134,9 @@ describe('SimulatedProvider', () => {
 
     await provider.send('EMAIL', request());
 
-    await expect(provider.send('EMAIL', request())).rejects.toMatchObject({
+    await expect(
+      provider.send('EMAIL', request({ idempotencyKey: 'key-2' })),
+    ).rejects.toMatchObject({
       status: 429,
       retryAfterSeconds: 60,
     });
@@ -131,7 +147,9 @@ describe('SimulatedProvider', () => {
     const { provider } = build(config({ rateLimitPerMinute: 1 }));
 
     await provider.send('EMAIL', request());
-    await expect(provider.send('SMS', request())).resolves.toMatchObject({
+    await expect(
+      provider.send('SMS', request({ idempotencyKey: 'key-sms' })),
+    ).resolves.toMatchObject({
       provider: 'simulated-sms',
     });
   });
@@ -140,5 +158,34 @@ describe('SimulatedProvider', () => {
     const { provider } = build(config({ failureRate: 1 }));
 
     await expect(provider.send('PUSH', request())).rejects.toBeInstanceOf(ProviderRejection);
+  });
+
+  it('returns the original receipt when the same key is sent twice', async () => {
+    const { provider, prisma } = build();
+
+    const first = await provider.send('EMAIL', request());
+    const second = await provider.send('EMAIL', request());
+
+    expect(second).toMatchObject({ messageId: first.messageId, duplicate: true });
+    expect(prisma.rows).toHaveLength(1);
+  });
+
+  it('does not let a rejected attempt burn the idempotency key', async () => {
+    const prisma = new FakePrisma();
+    const failing = new SimulatedProvider(
+      prisma as unknown as PrismaService,
+      config({ failureRate: 1 }),
+    );
+    const healthy = new SimulatedProvider(
+      prisma as unknown as PrismaService,
+      config({ failureRate: 0 }),
+    );
+
+    await expect(failing.send('EMAIL', request())).rejects.toMatchObject({ status: 503 });
+
+    const accepted = await healthy.send('EMAIL', request());
+
+    expect(accepted.duplicate).toBe(false);
+    expect(prisma.rows.map((row) => row.status)).toEqual(['REJECTED', 'ACCEPTED']);
   });
 });

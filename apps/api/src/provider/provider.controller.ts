@@ -32,7 +32,7 @@ export class ProviderController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
     @Headers('idempotency-key') idempotencyKey?: string,
-  ): Promise<{ messageId: string; provider: string; status: 'ACCEPTED' }> {
+  ): Promise<{ messageId: string; provider: string; status: 'ACCEPTED'; duplicate: boolean }> {
     const request = parseProviderSendRequest(body, idempotencyKey);
 
     try {
@@ -42,6 +42,7 @@ export class ProviderController {
         messageId: acceptance.messageId,
         provider: acceptance.provider,
         status: 'ACCEPTED',
+        duplicate: acceptance.duplicate,
       };
     } catch (error) {
       if (error instanceof ProviderRejection) {

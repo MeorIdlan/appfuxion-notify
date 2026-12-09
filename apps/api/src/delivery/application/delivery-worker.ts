@@ -106,6 +106,7 @@ export class DeliveryWorker {
       channel: claimed.channel,
       attempt: claimed.attempt,
       correlationId: claimed.correlationId,
+      duplicate: result.duplicate,
     });
   }
 

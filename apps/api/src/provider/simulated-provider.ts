@@ -28,6 +28,8 @@ export interface ProviderAcceptance {
   messageId: string;
   provider: string;
   latencyMs: number;
+  /** True when the key had already been accepted: the provider did not send again. */
+  duplicate: boolean;
 }
 
 interface ProviderAddress {
@@ -56,6 +58,31 @@ export class SimulatedProvider {
 
   async send(channel: Channel, request: ProviderSendRequest): Promise<ProviderAcceptance> {
     const address = addressFor(channel, request);
+
+    // The provider's half of the no-duplicate guarantee (FR-15): the worker's key travels
+    // with the request, so a redelivery after a crash returns the original receipt instead
+    // of sending the message twice.
+    const accepted = await this.acceptedFor(request);
+
+    if (accepted !== null) {
+      logEvent(this.logger, 'provider.message.duplicate', {
+        tenantId: request.tenantId,
+        campaignId: request.campaignId,
+        notificationId: request.jobId,
+        channel,
+        status: 'ACCEPTED',
+        recipient: address.masked,
+        messageId: accepted.id,
+      });
+
+      return {
+        messageId: accepted.id,
+        provider: `simulated-${channel.toLowerCase()}`,
+        latencyMs: 0,
+        duplicate: true,
+      };
+    }
+
     const decision = this.limiterFor(channel).check(new Date());
 
     if (!decision.allowed) {
@@ -100,12 +127,29 @@ export class SimulatedProvider {
 
     const messageId = randomUUID();
 
-    await this.record(channel, request, address, {
-      id: messageId,
-      status: 'ACCEPTED',
-      error: null,
-      latencyMs,
-    });
+    try {
+      await this.record(channel, request, address, {
+        id: messageId,
+        status: 'ACCEPTED',
+        error: null,
+        latencyMs,
+      });
+    } catch (error) {
+      // Two workers can race the same key; the partial unique index lets one win and this
+      // path returns the winner's receipt rather than failing the delivery.
+      const winner = await this.acceptedFor(request).catch(() => null);
+
+      if (winner !== null) {
+        return {
+          messageId: winner.id,
+          provider: `simulated-${channel.toLowerCase()}`,
+          latencyMs,
+          duplicate: true,
+        };
+      }
+
+      throw error;
+    }
 
     logEvent(this.logger, 'provider.message.accepted', {
       tenantId: request.tenantId,
@@ -118,7 +162,27 @@ export class SimulatedProvider {
       messageId,
     });
 
-    return { messageId, provider: `simulated-${channel.toLowerCase()}`, latencyMs };
+    return {
+      messageId,
+      provider: `simulated-${channel.toLowerCase()}`,
+      latencyMs,
+      duplicate: false,
+    };
+  }
+
+  private async acceptedFor(request: ProviderSendRequest): Promise<{ id: string } | null> {
+    if (request.idempotencyKey === null) {
+      return null;
+    }
+
+    return this.prisma.providerMessage.findFirst({
+      where: {
+        tenantId: request.tenantId,
+        idempotencyKey: request.idempotencyKey,
+        status: 'ACCEPTED',
+      },
+      select: { id: true },
+    });
   }
 
   private limiterFor(channel: Channel): FixedWindowRateLimiter {

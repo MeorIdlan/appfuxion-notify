@@ -204,6 +204,8 @@ model ProviderMessage {
   status          ProviderMessageStatus
   error           String?
   latencyMs       Int
+  /// The key the worker sent. A partial unique index (raw SQL, see the migration) makes an
+  /// accepted key unique per tenant; Prisma cannot express a partial index in the schema.
   idempotencyKey  String?
   createdAt       DateTime              @default(now()) @db.Timestamptz(3)
 

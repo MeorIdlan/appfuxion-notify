@@ -173,6 +173,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
           response: {
             messageId: result.messageId,
             acceptedAt: result.acceptedAt.toISOString(),
+            duplicate: result.duplicate,
           },
         },
       });

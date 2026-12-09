@@ -234,13 +234,15 @@ The platform is **at-least-once, made effectively once**:
 - RabbitMQ delivers at least once: an unacked message returns to the queue when its consumer dies.
   Correctness does not depend on the broker being exactly-once, which is the point of the row being
   the truth.
-- Where the provider supports it, the same key travels as the provider's own idempotency key.
+- The same key travels to the provider as its `Idempotency-Key`. The simulated provider keeps a
+  partial unique index on `(tenant, key)` where the message was accepted, so a redelivery returns the
+  original receipt instead of sending again. That closes the window described below for this build.
 
-**The residual risk, stated plainly:** if the process dies after the provider accepted the call and
-before the attempt row commits, the job is retried and the recipient may receive the message twice.
-Closing that hole entirely needs provider-side deduplication by key, which the simulated provider does
-not offer. The window is a single commit, and it is documented rather than hidden behind the phrase
-"exactly once".
+**The residual risk, stated plainly:** the worker cannot close that window by itself — if the process
+dies after the provider accepted the call and before the attempt row commits, the job is retried. The
+provider-side key is what makes it harmless here; with a real provider that has no idempotency support
+(plain SMTP, most SMS aggregators) the recipient could receive the message twice. The window is a
+single commit, and it is documented rather than hidden behind the phrase "exactly once".
 
 ### 4.2 A provider is down
 
@@ -491,7 +493,8 @@ id must return 404 with no data in the body, and the API suite asserts it.
 Stated here so they are not discovered later:
 
 1. **Duplicate window** — a crash between provider acceptance and the attempt commit can produce one
-   duplicate; provider-side idempotency by key would close it (§4.1).
+   duplicate; the simulated provider's idempotency key closes it (§4.1). A real provider without
+   key support reopens it, which is a provider contract decision, not a queue one.
 2. **Single Postgres primary** — a failover is a short outage, and the design accepts that at this
    scale rather than claiming active-active.
 3. **The demo provider is the bottleneck** — the simulated provider's 100/min cap is real in this
