@@ -12,10 +12,18 @@ const TONE_ICONS: Record<PillTone, IconName> = {
   info: 'info',
 };
 
-export function StatusPill({ tone, children }: { tone: PillTone; children: ReactNode }) {
+export function StatusPill({
+  tone,
+  icon,
+  children,
+}: {
+  tone: PillTone;
+  icon?: IconName;
+  children: ReactNode;
+}) {
   return (
     <span className="pill" data-tone={tone}>
-      <Icon name={TONE_ICONS[tone]} size="sm" />
+      <Icon name={icon ?? TONE_ICONS[tone]} size="sm" />
       {children}
     </span>
   );

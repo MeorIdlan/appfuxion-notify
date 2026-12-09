@@ -4,6 +4,7 @@ import { Icon, IconSprite } from '@/components/Icon';
 import { TenantField } from '@/components/TenantField';
 import { useTheme, THEMES, type ThemePreference } from '@/hooks/useTheme';
 import { NewCampaignPage } from '@/pages/new-campaign';
+import { CampaignsPage } from '@/pages/campaigns';
 import { NotFoundPage } from '@/pages/not-found';
 import { OverviewPage } from '@/pages/overview';
 
@@ -15,6 +16,7 @@ const THEME_LABELS: Record<ThemePreference, string> = {
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', end: true },
+  { to: '/campaigns', label: 'Campaigns', end: true },
   { to: '/campaigns/new', label: 'New campaign', end: false },
 ];
 
@@ -89,6 +91,7 @@ export function App() {
       <main id="main" className="mx-auto w-full max-w-wide flex-1 px-4 py-8 sm:px-6 lg:py-10">
         <Routes>
           <Route path="/" element={<OverviewPage />} />
+          <Route path="/campaigns" element={<CampaignsPage />} />
           <Route path="/campaigns/new" element={<NewCampaignPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
