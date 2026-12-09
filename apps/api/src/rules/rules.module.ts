@@ -6,6 +6,7 @@ import { TenantGuard } from '../shared/api/tenant-context.js';
 import type { CampaignRuleContext, NotificationRuleContext } from './domain/contexts.js';
 import { RuleEngine } from './domain/rule.js';
 import { SuppressionRule } from './domain/suppression.rule.js';
+import { QuietHoursRule } from './domain/quiet-hours.rule.js';
 import { SuppressionStore } from './application/suppression.store.js';
 import { Suppressions } from './application/suppressions.js';
 import { SuppressionsController } from './api/suppressions.controller.js';
@@ -26,14 +27,18 @@ export const CAMPAIGN_RULE_ENGINE = 'CAMPAIGN_RULE_ENGINE';
   providers: [
     Suppressions,
     SuppressionRule,
+    QuietHoursRule,
     { provide: SuppressionStore, useClass: PrismaSuppressionStore },
     { provide: TenantDirectory, useClass: PrismaTenantDirectory },
     TenantGuard,
     {
       provide: NOTIFICATION_RULE_ENGINE,
-      useFactory: (suppression: SuppressionRule): RuleEngine<NotificationRuleContext> =>
-        new RuleEngine<NotificationRuleContext>([suppression]),
-      inject: [SuppressionRule],
+      useFactory: (
+        suppression: SuppressionRule,
+        quietHours: QuietHoursRule,
+      ): RuleEngine<NotificationRuleContext> =>
+        new RuleEngine<NotificationRuleContext>([suppression, quietHours]),
+      inject: [SuppressionRule, QuietHoursRule],
     },
     {
       provide: CAMPAIGN_RULE_ENGINE,

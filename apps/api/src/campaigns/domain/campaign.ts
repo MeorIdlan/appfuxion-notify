@@ -16,6 +16,7 @@ export interface CampaignSnapshot {
   channel: Channel;
   template: string;
   scheduleTime: Date | null;
+  transactional: boolean;
   status: CampaignStatus;
   totalRecipients: number;
   sentCount: number;
@@ -29,6 +30,7 @@ export interface CreateCampaignInput {
   channel: string;
   template: string;
   scheduleTime?: Date | null;
+  transactional?: boolean;
   id?: string;
   now?: Date;
 }
@@ -48,6 +50,7 @@ export class Campaign {
     readonly channel: Channel,
     readonly template: string,
     readonly scheduleTime: Date | null,
+    readonly transactional: boolean,
     readonly createdAt: Date,
     private status: CampaignStatus,
     private counts: { totalRecipients: number; sentCount: number; failedCount: number },
@@ -78,6 +81,7 @@ export class Campaign {
       input.channel,
       template,
       input.scheduleTime ?? null,
+      input.transactional ?? false,
       input.now ?? new Date(),
       'SCHEDULED',
       { totalRecipients: 0, sentCount: 0, failedCount: 0 },
@@ -109,6 +113,7 @@ export class Campaign {
       snapshot.channel,
       snapshot.template,
       snapshot.scheduleTime,
+      snapshot.transactional,
       snapshot.createdAt,
       snapshot.status,
       {
@@ -222,6 +227,7 @@ export class Campaign {
       channel: this.channel,
       template: this.template,
       scheduleTime: this.scheduleTime,
+      transactional: this.transactional,
       status: this.status,
       totalRecipients: this.counts.totalRecipients,
       sentCount: this.counts.sentCount,

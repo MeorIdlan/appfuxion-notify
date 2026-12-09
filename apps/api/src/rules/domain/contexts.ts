@@ -16,10 +16,14 @@ export interface NotificationRuleContext {
     recipientId: string;
     email: string | null;
     phone: string | null;
+    /** IANA zone the quiet-hours rule measures the local clock in (FR-26). */
+    timezone: string;
   };
   template: string;
   /** The rendered message: dedup fingerprints exactly what would be sent. */
   body: string;
+  /** A transactional campaign ignores quiet hours (FR-26). */
+  transactional: boolean;
   now: Date;
 }
 

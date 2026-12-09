@@ -53,9 +53,15 @@ function claimedDelivery(retryCount = 0): ClaimedDelivery {
     campaignId: 'campaign-1',
     channel: 'EMAIL',
     attempt: retryCount + 1,
-    recipient: { recipientId: 'r-42', email: 'r42@example.com', phone: null },
+    recipient: {
+      recipientId: 'r-42',
+      email: 'r42@example.com',
+      phone: null,
+      timezone: 'Asia/Kuala_Lumpur',
+    },
     campaignName: 'Winter sale',
     template: 'Hello {{recipientId}}',
+    transactional: false,
     correlationId: null,
   };
 }

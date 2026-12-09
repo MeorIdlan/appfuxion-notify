@@ -43,6 +43,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
           channel: snapshot.channel,
           template: snapshot.template,
           scheduleTime: snapshot.scheduleTime,
+          transactional: snapshot.transactional,
           status: snapshot.status,
           totalRecipients: 0,
           createdAt: snapshot.createdAt,
@@ -76,6 +77,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
           recipientId: row.recipientId,
           email: row.email?.value ?? null,
           phone: row.phone?.value ?? null,
+          timezone: row.timezone ?? 'UTC',
         })),
         skipDuplicates: true,
       });
@@ -335,6 +337,7 @@ function toSnapshot(row: {
   channel: string;
   template: string;
   scheduleTime: Date | null;
+  transactional: boolean;
   status: string;
   totalRecipients: number;
   sentCount: number;
@@ -348,6 +351,7 @@ function toSnapshot(row: {
     channel: row.channel as CampaignSnapshot['channel'],
     template: row.template,
     scheduleTime: row.scheduleTime,
+    transactional: row.transactional,
     status: row.status as CampaignStatus,
     totalRecipients: row.totalRecipients,
     sentCount: row.sentCount,

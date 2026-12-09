@@ -236,6 +236,7 @@ export class DeliveryWorker {
       recipient: claimed.recipient,
       template: claimed.template,
       body: this.bodyFor(claimed),
+      transactional: claimed.transactional,
       now: new Date(),
     };
   }

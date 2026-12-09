@@ -19,6 +19,7 @@ import { SuppressionRule } from '../src/rules/domain/suppression.rule.js';
 import type { SuppressionEntry } from '../src/rules/application/suppression.store.js';
 import { PrismaSuppressionStore } from '../src/rules/infrastructure/prisma-suppression.store.js';
 import { TenantId } from '../src/shared/domain/tenant-id.js';
+import { PrismaTenantDirectory } from '../src/shared/infrastructure/prisma-tenant.directory.js';
 
 const prisma = new PrismaService();
 const suppressions = new PrismaSuppressionStore(prisma);
@@ -41,6 +42,7 @@ function ingest() {
   return new CreateCampaign(
     new PrismaCampaignRepository(prisma),
     new CsvRecipientParser(),
+    new PrismaTenantDirectory(prisma),
     new RuleEngine<NotificationRuleContext>([new SuppressionRule(suppressions)]),
   );
 }

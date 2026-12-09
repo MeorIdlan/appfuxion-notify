@@ -11,6 +11,7 @@ import { CreateCampaign } from '../src/campaigns/application/create-campaign.js'
 import { Campaign } from '../src/campaigns/domain/campaign.js';
 import { RecipientRow } from '../src/campaigns/domain/recipient-row.js';
 import { TenantId } from '../src/shared/domain/tenant-id.js';
+import { PrismaTenantDirectory } from '../src/shared/infrastructure/prisma-tenant.directory.js';
 import { RuleEngine } from '../src/rules/domain/rule.js';
 import type { RuleDecision } from '../src/rules/domain/rule.js';
 import type { NotificationRuleContext } from '../src/rules/domain/contexts.js';
@@ -203,16 +204,18 @@ describe('CreateCampaign against Postgres', () => {
         campaign: Campaign,
         rows: RecipientRow[],
         correlationId?: string | null,
+        decisions?: readonly RuleDecision[],
       ) {
         producedAtFirstWrite ??= produced;
         heapSamples.push(process.memoryUsage().heapUsed);
-        return super.appendBatch(campaign, rows, correlationId);
+        return super.appendBatch(campaign, rows, correlationId, decisions);
       }
     }
 
     const instrumented = new CreateCampaign(
       new InstrumentedRepository(prisma),
       new CsvRecipientParser(),
+      new PrismaTenantDirectory(prisma),
       new RuleEngine<NotificationRuleContext>([]),
     );
 
@@ -298,7 +301,12 @@ describe('POST /campaigns', () => {
     await app.close();
   });
 
-  function upload(tenant: string, rows: string[], fields: Record<string, string> = {}) {
+  function upload(
+    tenant: string,
+    rows: string[],
+    fields: Record<string, string> = {},
+    header = CSV_HEADER,
+  ) {
     const http = request(app.getHttpServer()).post('/campaigns').set('x-tenant-id', tenant);
 
     for (const [name, value] of Object.entries({
@@ -310,8 +318,32 @@ describe('POST /campaigns', () => {
       http.field(name, value);
     }
 
-    return http.attach('file', Buffer.from([CSV_HEADER, ...rows].join('\n')), 'recipients.csv');
+    return http.attach('file', Buffer.from([header, ...rows].join('\n')), 'recipients.csv');
   }
+
+  it('stores the transactional flag and each recipient effective zone', async () => {
+    await seedTenant('acme');
+
+    const response = await upload(
+      'acme',
+      ['r1,a@example.com,,America/New_York', 'r2,b@example.com,,'],
+      { transactional: 'true' },
+      'recipientId,email,phone,timezone',
+    ).expect(202);
+    const body = response.body as { id: string; transactional: boolean };
+
+    expect(body.transactional).toBe(true);
+
+    const recipients = await prisma.recipient.findMany({
+      where: { campaignId: body.id },
+      orderBy: { recipientId: 'asc' },
+    });
+
+    expect(recipients.map((recipient) => [recipient.recipientId, recipient.timezone])).toEqual([
+      ['r1', 'America/New_York'],
+      ['r2', 'Asia/Kuala_Lumpur'],
+    ]);
+  });
 
   it('accepts a CSV, stores the campaign and answers 202', async () => {
     const tenantId = await seedTenant('acme');
@@ -1036,6 +1068,7 @@ describe('transactional outbox', () => {
     const useCase = new CreateCampaign(
       new PrismaCampaignRepository(prisma),
       new CsvRecipientParser(),
+      new PrismaTenantDirectory(prisma),
       new RuleEngine<NotificationRuleContext>([]),
     );
 

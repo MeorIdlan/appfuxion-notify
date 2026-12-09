@@ -5,6 +5,7 @@ import { renderTemplate } from '../../shared/domain/render-template.js';
 import { Campaign, type CampaignSnapshot } from '../domain/campaign.js';
 import { DomainValidationError } from '../../shared/domain/errors.js';
 import type { TenantId } from '../../shared/domain/tenant-id.js';
+import { TenantDirectory } from '../../shared/application/tenant-directory.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
 import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
 import { RuleEngine, type RuleDecision } from '../../rules/domain/rule.js';
@@ -17,6 +18,8 @@ export interface CampaignMetadata {
   channel: string;
   template: string;
   scheduleTime?: string | null;
+  /** A transactional send ignores quiet hours (FR-26); 'true'/'false' from the upload. */
+  transactional?: string | null;
 }
 
 export interface CreateCampaignCommand {
@@ -40,18 +43,23 @@ export class CreateCampaign {
   constructor(
     private readonly campaigns: CampaignRepository,
     private readonly parser: CsvRecipientParser,
+    private readonly tenants: TenantDirectory,
     @Inject(NOTIFICATION_RULE_ENGINE)
     private readonly notificationRules: RuleEngine<NotificationRuleContext>,
   ) {}
 
   async execute(command: CreateCampaignCommand): Promise<CampaignSnapshot> {
     const startedAt = Date.now();
+    // FR-26 measures quiet hours in the recipient's zone; a row without one inherits the
+    // tenant's, resolved once per upload rather than one lookup per row.
+    const timezone = await this.tenants.findTimezone(command.tenantId);
     const campaign = Campaign.create({
       tenantId: command.tenantId,
       name: command.metadata.name,
       channel: command.metadata.channel,
       template: command.metadata.template,
       scheduleTime: parseScheduleTime(command.metadata.scheduleTime),
+      transactional: parseTransactional(command.metadata.transactional),
     });
 
     await this.campaigns.create(campaign);
@@ -60,17 +68,18 @@ export class CreateCampaign {
       let rows = 0;
 
       for await (const batch of this.parser.readBatches(command.csv, campaign.channel)) {
-        rows += batch.length;
+        const recipients = batch.map((row) => row.withDefaultTimezone(timezone ?? 'UTC'));
+        rows += recipients.length;
 
         // The same engine the worker runs, at the moment FR-25 needs it: before the job is
         // written, so an opted-out recipient is stored SKIPPED and can never be leased.
         const decisions = await this.notificationRules.evaluateMany(
-          batch.map((row) => this.contextFor(campaign, row)),
+          recipients.map((row) => this.contextFor(campaign, row)),
         );
 
         const written = await this.campaigns.appendBatch(
           campaign,
-          batch,
+          recipients,
           command.correlationId,
           decisions,
         );
@@ -123,9 +132,11 @@ export class CreateCampaign {
         recipientId: row.recipientId,
         email: row.email?.value ?? null,
         phone: row.phone?.value ?? null,
+        timezone: row.timezone ?? 'UTC',
       },
       template: campaign.template,
       body: renderTemplate(campaign.template, { recipientId: row.recipientId }),
+      transactional: campaign.transactional,
       now: new Date(),
     };
   }
@@ -150,8 +161,27 @@ export class CreateCampaign {
   }
 }
 
-/** An absent or past schedule means "send as soon as the feeder sees it". */
-function parseScheduleTime(value: string | null | undefined): Date | null {
+/**
+ * The transactional flag is a policy switch: a typo must not silently turn "urgent" into
+ * "wait until morning". Absent or explicit false is false; anything unknown is a 400.
+ */
+function parseTransactional(value: string | null | undefined): boolean {
+  const normalised = (value ?? '').trim().toLowerCase();
+
+  if (normalised === '' || normalised === 'false' || normalised === '0') {
+    return false;
+  }
+
+  if (normalised === 'true' || normalised === '1') {
+    return true;
+  }
+
+  throw new DomainValidationError('transactional', "must be 'true' or 'false'");
+}
+
+/** An absent or past schedule means "send as soon as the feeder sees it". */ function parseScheduleTime(
+  value: string | null | undefined,
+): Date | null {
   if (value === null || value === undefined || value.trim() === '') {
     return null;
   }

@@ -85,6 +85,21 @@ describe('CsvRecipientParser', () => {
     expect(batches.flat()[0]?.email?.value).toBe('a@example.com');
   });
 
+  it('accepts an optional trailing timezone column', async () => {
+    const stream = csvStream(
+      ['r1,a@example.com,,America/New_York', 'r2,b@example.com,,'],
+      'recipientId,email,phone,timezone',
+    );
+    const rows: RecipientRow[] = [];
+
+    for await (const batch of parser.readBatches(stream, 'EMAIL', { batchSize: 10 })) {
+      rows.push(...batch);
+    }
+
+    expect(rows[0]?.timezone).toBe('America/New_York');
+    expect(rows[1]?.timezone).toBeNull();
+  });
+
   it('rejects a wrong header, naming the expected columns on line 1', async () => {
     const stream = Readable.from(['recipient_id,email,phone\nr1,a@example.com,\n']);
 

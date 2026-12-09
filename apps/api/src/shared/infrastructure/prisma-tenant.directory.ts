@@ -25,4 +25,13 @@ export class PrismaTenantDirectory extends TenantDirectory {
 
     return tenant === null ? null : TenantId.create(tenant.id);
   }
+
+  async findTimezone(tenantId: TenantId): Promise<string | null> {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId.value },
+      select: { timezone: true },
+    });
+
+    return tenant?.timezone.trim() || null;
+  }
 }

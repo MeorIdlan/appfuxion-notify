@@ -100,6 +100,7 @@ export class CampaignsController {
         channel: upload.fields.channel ?? '',
         template: upload.fields.template ?? '',
         scheduleTime: upload.fields.scheduleTime ?? null,
+        transactional: upload.fields.transactional ?? null,
       },
       csv: upload.csv,
       correlationId: correlationId?.trim() || randomUUID(),

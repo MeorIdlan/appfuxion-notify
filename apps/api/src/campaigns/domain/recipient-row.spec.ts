@@ -73,4 +73,35 @@ describe('RecipientRow', () => {
       ).field,
     ).toBe('email');
   });
+
+  it('keeps a valid zone and refuses an unknown one', () => {
+    const row = RecipientRow.create(
+      { recipientId: 'r1', email: 'p@example.com', phone: null, timezone: 'America/New_York' },
+      'EMAIL',
+    );
+
+    expect(row.timezone).toBe('America/New_York');
+    expect(
+      rejection(() =>
+        RecipientRow.create(
+          { recipientId: 'r1', email: 'p@example.com', phone: null, timezone: 'Mars/Olympus' },
+          'EMAIL',
+        ),
+      ).field,
+    ).toBe('timezone');
+  });
+
+  it('inherits the default zone only when the row has none', () => {
+    const withZone = RecipientRow.create(
+      { recipientId: 'r1', email: 'p@example.com', phone: null, timezone: 'America/New_York' },
+      'EMAIL',
+    ).withDefaultTimezone('Asia/Kuala_Lumpur');
+    const withoutZone = RecipientRow.create(
+      { recipientId: 'r2', email: 'p2@example.com', phone: null },
+      'EMAIL',
+    ).withDefaultTimezone('Asia/Kuala_Lumpur');
+
+    expect(withZone.timezone).toBe('America/New_York');
+    expect(withoutZone.timezone).toBe('Asia/Kuala_Lumpur');
+  });
 });

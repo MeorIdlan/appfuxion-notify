@@ -46,9 +46,11 @@ function context(
       recipientId,
       email: contact.email ?? null,
       phone: contact.phone ?? null,
+      timezone: 'Asia/Kuala_Lumpur',
     },
     template: 'Hello {{recipientId}}',
     body: `Hello ${recipientId}`,
+    transactional: false,
     now: new Date('2026-12-09T12:00:00Z'),
   };
 }

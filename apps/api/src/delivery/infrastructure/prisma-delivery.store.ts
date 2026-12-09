@@ -125,7 +125,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
         where: { id: queued.jobId },
         include: {
           recipient: true,
-          campaign: { select: { name: true, template: true } },
+          campaign: { select: { name: true, template: true, transactional: true } },
         },
       });
 
@@ -153,9 +153,11 @@ export class PrismaDeliveryStore extends DeliveryStore {
           recipientId: job.recipient.recipientId,
           email: job.recipient.email,
           phone: job.recipient.phone,
+          timezone: job.recipient.timezone,
         },
         campaignName: job.campaign.name,
         template: job.campaign.template,
+        transactional: job.campaign.transactional,
         correlationId: job.correlationId,
       };
     });

@@ -69,6 +69,8 @@ model Campaign {
   channel         Channel
   template        String
   scheduleTime    DateTime?      @db.Timestamptz(3)
+  /// A transactional send (password reset, receipt) ignores quiet hours (FR-26).
+  transactional   Boolean        @default(false)
   status          CampaignStatus @default(SCHEDULED)
   totalRecipients Int            @default(0)
   sentCount       Int            @default(0)

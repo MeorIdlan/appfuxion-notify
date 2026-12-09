@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Campaign } from '../domain/campaign.js';
 import { TenantId } from '../../shared/domain/tenant-id.js';
+import { TenantDirectory } from '../../shared/application/tenant-directory.js';
 import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
 import { RuleEngine, type Rule, type RuleDecision } from '../../rules/domain/rule.js';
 import { CsvRecipientParser } from '../infrastructure/csv-recipient-parser.js';
@@ -76,10 +77,23 @@ function command(
   };
 }
 
+class FakeTenants extends TenantDirectory {
+  timezone: string | null = 'Asia/Kuala_Lumpur';
+
+  findByIdentifier(): Promise<TenantId | null> {
+    return Promise.resolve(tenantId);
+  }
+
+  findTimezone(): Promise<string | null> {
+    return Promise.resolve(this.timezone);
+  }
+}
+
 function useCase(repository: FakeRepository, rules: Rule<NotificationRuleContext>[] = []) {
   return new CreateCampaign(
     repository,
     new CsvRecipientParser(),
+    new FakeTenants(),
     new RuleEngine<NotificationRuleContext>(rules),
   );
 }
@@ -220,5 +234,68 @@ describe('CreateCampaign', () => {
     ).rejects.toThrow('suppression store unavailable');
     expect(repository.discarded).toHaveLength(1);
     expect(repository.finished).toBeNull();
+  });
+
+  it('gives a row without a zone the tenant zone and passes the transaction flag to rules', async () => {
+    const repository = new FakeRepository();
+    const seen: NotificationRuleContext[] = [];
+    const spy: Rule<NotificationRuleContext> = {
+      name: 'spy',
+      evaluate: (context) => {
+        seen.push(context);
+        return null;
+      },
+    };
+
+    const snapshot = await useCase(repository, [spy]).execute(
+      command(['r1,p1@example.com,'], {
+        metadata: {
+          name: 'Password reset',
+          channel: 'EMAIL',
+          template: 'Hello {{recipientId}}',
+          transactional: 'true',
+        },
+      }),
+    );
+
+    expect(seen[0]?.recipient.timezone).toBe('Asia/Kuala_Lumpur');
+    expect(seen[0]?.transactional).toBe(true);
+    expect(snapshot.transactional).toBe(true);
+  });
+
+  it('keeps the row own zone when the CSV names one', async () => {
+    const repository = new FakeRepository();
+    const seen: NotificationRuleContext[] = [];
+    const spy: Rule<NotificationRuleContext> = {
+      name: 'spy',
+      evaluate: (context) => {
+        seen.push(context);
+        return null;
+      },
+    };
+
+    await useCase(repository, [spy]).execute(
+      command([], {
+        csv: Readable.from([
+          'recipientId,email,phone,timezone\nr1,p1@example.com,,America/New_York',
+        ]),
+      }),
+    );
+
+    expect(seen[0]?.recipient.timezone).toBe('America/New_York');
+    expect(seen[0]?.transactional).toBe(false);
+  });
+
+  it('rejects a transactional value it cannot read', async () => {
+    const repository = new FakeRepository();
+
+    await expect(
+      useCase(repository).execute(
+        command(['r1,p1@example.com,'], {
+          metadata: { name: 'X', channel: 'EMAIL', template: 'T', transactional: 'ture' },
+        }),
+      ),
+    ).rejects.toThrow(/transactional/);
+    expect(repository.created).toHaveLength(0);
   });
 });

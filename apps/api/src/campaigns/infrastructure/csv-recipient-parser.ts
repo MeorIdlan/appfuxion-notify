@@ -7,6 +7,8 @@ import { DomainValidationError } from '../../shared/domain/errors.js';
 import { RecipientRow, type RawRecipient } from '../domain/recipient-row.js';
 
 export const CSV_COLUMNS = ['recipientId', 'email', 'phone'] as const;
+/** Optional trailing columns; a file may stop before any of them (FR-26). */
+export const OPTIONAL_CSV_COLUMNS = ['timezone'] as const;
 export const DEFAULT_BATCH_SIZE = 500;
 
 /** A problem in the uploaded file, located by 1-based line as the tenant sees it. */
@@ -101,20 +103,23 @@ export class CsvRecipientParser {
 
 function validateHeader(header: string[]): string[] {
   const names = header.map((name) => name.trim().toLowerCase());
-  const expected = CSV_COLUMNS.map((name) => name.toLowerCase());
+  const columns = [...CSV_COLUMNS, ...OPTIONAL_CSV_COLUMNS];
+  const expected = columns.map((name) => name.toLowerCase());
 
   const matches =
-    names.length === expected.length && expected.every((name, index) => names[index] === name);
+    names.length >= CSV_COLUMNS.length &&
+    names.length <= expected.length &&
+    names.every((name, index) => expected[index] === name);
 
   if (!matches) {
     throw new CsvValidationError(
       1,
       'header',
-      `must be ${CSV_COLUMNS.join(',')} — got ${header.join(',') || '(nothing)'}`,
+      `must be ${CSV_COLUMNS.join(',')} (optionally followed by ${OPTIONAL_CSV_COLUMNS.join(',')}), got ${header.join(',') || '(nothing)'}`,
     );
   }
 
-  return CSV_COLUMNS.slice();
+  return columns.slice(0, names.length);
 }
 
 function asCsvValidationError(error: unknown): Error {

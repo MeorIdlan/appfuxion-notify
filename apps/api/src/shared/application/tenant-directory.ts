@@ -7,4 +7,6 @@ import type { TenantId } from '../domain/tenant-id.js';
  */
 export abstract class TenantDirectory {
   abstract findByIdentifier(identifier: string): Promise<TenantId | null>;
+  /** The tenant's default zone, used for a recipient row that has none (FR-26). */
+  abstract findTimezone(tenantId: TenantId): Promise<string | null>;
 }

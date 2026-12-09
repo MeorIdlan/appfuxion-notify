@@ -29,9 +29,13 @@ export interface ClaimedDelivery {
     recipientId: string;
     email: string | null;
     phone: string | null;
+    /** The recipient's effective zone, resolved at ingest (FR-26). */
+    timezone: string;
   };
   campaignName: string;
   template: string;
+  /** A transactional campaign may send inside quiet hours (FR-26). */
+  transactional: boolean;
   correlationId: string | null;
 }
 
