@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scaling &amp; throughput — measured</title>
+    <style>
+      :root {
+        --page: #f1f4f7;
+        --card: #ffffff;
+        --well: #e5eaf0;
+        --border: #d2dae4;
+        --ink: #101823;
+        --muted: #49586b;
+        --tertiary: #58687b;
+        --accent: #1c4fd4;
+        --accent-tint: #e4ebfb;
+        --success: #0f6b45;
+        --success-tint: #e1f2e9;
+        --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--page);
+      }
+      body {
+        font-family: var(--sans);
+        color: var(--ink);
+        -webkit-font-smoothing: antialiased;
+      }
+      .figure {
+        width: 1600px;
+        max-width: 100%;
+        margin: 0 auto;
+        padding: 48px;
+        display: flex;
+        flex-direction: column;
+      }
+      .title {
+        font-size: 30px;
+        line-height: 38px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        margin: 0;
+      }
+      .subtitle {
+        font-size: 14px;
+        line-height: 20px;
+        color: var(--muted);
+        margin: 8px 0 0;
+        max-width: 112ch;
+      }
+      .panels {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 24px;
+        margin: 32px 0 24px;
+      }
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .panel-label {
+        font-size: 11px;
+        line-height: 16px;
+        letter-spacing: 1.2px;
+        text-transform: uppercase;
+        color: var(--tertiary);
+        font-weight: 600;
+        margin: 0;
+      }
+      .headline {
+        font-size: 26px;
+        line-height: 32px;
+        font-weight: 600;
+        color: var(--ink);
+        margin: 8px 0 0;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.01em;
+      }
+      .chart {
+        margin-top: 16px;
+      }
+      .chart svg {
+        display: block;
+        width: 420px;
+        max-width: 100%;
+        height: auto;
+      }
+      .note {
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--muted);
+        margin: 20px 0 0;
+      }
+      .note.strong {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      .note + .note {
+        margin-top: 6px;
+      }
+
+      .rows {
+        list-style: none;
+        margin: 14px 0 0;
+        padding: 0;
+      }
+      .rows li {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--border);
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--muted);
+      }
+      .rows li:last-child {
+        border-bottom: 0;
+      }
+      .rows .v {
+        font-size: 20px;
+        line-height: 24px;
+        font-weight: 600;
+        color: var(--ink);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        text-align: right;
+      }
+
+      .strip {
+        margin-top: auto;
+        background: var(--success-tint);
+        border: 1px solid rgba(15, 107, 69, 0.25);
+        padding: 16px;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 24px;
+        flex-wrap: wrap;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--success);
+      }
+      .strip p {
+        margin: 0;
+      }
+      .strip .right {
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+
+      svg text {
+        font-family: var(--sans);
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+
+      @media (max-width: 1547px) {
+        .panels {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @media (max-width: 1103px) {
+        .panels {
+          grid-template-columns: 1fr;
+        }
+        .note {
+          margin-top: 16px;
+        }
+      }
+      @media (max-width: 639px) {
+        .figure {
+          padding: 24px;
+          min-height: 0;
+        }
+        .panels {
+          margin-top: 24px;
+        }
+        .panel {
+          padding: 20px;
+        }
+        .chart {
+          overflow-x: auto;
+          padding-bottom: 4px;
+        }
+        .chart svg {
+          width: 420px;
+          max-width: none;
+        }
+        .strip {
+          flex-direction: column;
+          gap: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <figure class="figure" aria-labelledby="fig-title">
+      <header>
+        <h1 class="title" id="fig-title">Scaling &amp; throughput — measured</h1>
+        <p class="subtitle">
+          Real Postgres, Redis and RabbitMQ. Provider answered by a local stub with a stated
+          latency. Development host, 2026-12-09.
+        </p>
+      </header>
+
+      <div class="panels">
+        <!-- PANEL 1 -->
+        <section class="panel" aria-labelledby="p1-label">
+          <h2 class="panel-label" id="p1-label">Ingest</h2>
+          <p class="headline">2.2–2.4 k rows/s</p>
+
+          <div class="chart">
+            <svg
+              viewBox="0 0 420 146"
+              role="img"
+              aria-labelledby="p1-title p1-desc"
+              preserveAspectRatio="xMinYMin meet"
+            >
+              <title id="p1-title">
+                Ingest duration for two upload sizes on a shared 0-100 second scale
+              </title>
+              <desc id="p1-desc">
+                100,000 rows took 42.0 seconds at 2,384 rows per second, drawn at 42 percent of a
+                100 second scale; 200,000 rows took 92.8 seconds at 2,156 rows per second, drawn at
+                92.8 percent. Gridlines mark 25, 50, 75 and 100 seconds.
+              </desc>
+
+              <g stroke="#e5eaf0" stroke-width="1">
+                <line x1="105" y1="16" x2="105" y2="114" />
+                <line x1="210" y1="16" x2="210" y2="114" />
+                <line x1="315" y1="16" x2="315" y2="114" />
+                <line x1="420" y1="16" x2="420" y2="114" />
+              </g>
+
+              <text x="0" y="12" font-size="13" font-weight="500" fill="#101823">100,000 rows</text>
+              <text x="96" y="12" font-size="13" fill="#49586b">2,384 rows/s</text>
+              <rect x="0" y="22" width="176.4" height="20" rx="4" fill="#1c4fd4" />
+              <text
+                x="168"
+                y="36"
+                text-anchor="end"
+                font-size="12"
+                font-weight="600"
+                fill="#ffffff"
+                class="num"
+              >
+                42.0 s
+              </text>
+
+              <text x="0" y="78" font-size="13" font-weight="500" fill="#101823">200,000 rows</text>
+              <text x="96" y="78" font-size="13" fill="#49586b">2,156 rows/s</text>
+              <rect x="0" y="88" width="389.8" height="20" rx="4" fill="#1c4fd4" />
+              <text
+                x="381"
+                y="102"
+                text-anchor="end"
+                font-size="12"
+                font-weight="600"
+                fill="#ffffff"
+                class="num"
+              >
+                92.8 s
+              </text>
+
+              <line x1="0" y1="114" x2="420" y2="114" stroke="#d2dae4" stroke-width="1" />
+              <g font-size="11" fill="#58687b">
+                <text x="0" y="132">0 s</text>
+                <text x="105" y="132" text-anchor="middle">25</text>
+                <text x="210" y="132" text-anchor="middle">50</text>
+                <text x="315" y="132" text-anchor="middle">75</text>
+                <text x="420" y="132" text-anchor="end">100 s</text>
+              </g>
+            </svg>
+          </div>
+
+          <p class="note">
+            The rate holds within 10% at twice the size, so a 2M upload is about 15 minutes.
+          </p>
+        </section>
+
+        <!-- PANEL 2 -->
+        <section class="panel" aria-labelledby="p2-label">
+          <h2 class="panel-label" id="p2-label">Delivery</h2>
+          <p class="headline">58 → 256 msg/s</p>
+
+          <div class="chart">
+            <svg
+              viewBox="0 0 420 290"
+              role="img"
+              aria-labelledby="p2-title p2-desc"
+              preserveAspectRatio="xMinYMin meet"
+            >
+              <title id="p2-title">
+                Delivery throughput at three prefetch and provider-latency settings
+              </title>
+              <desc id="p2-desc">
+                58 messages per second with prefetch 8 and a 100 ms provider, 152 with prefetch 32
+                and a 100 ms provider, and 256 with prefetch 32 and a 5 ms provider.
+              </desc>
+
+              <line x1="0" y1="230" x2="420" y2="230" stroke="#d2dae4" stroke-width="1" />
+
+              <!-- bar 1: 58 -->
+              <path d="M52 230 V191 a4 4 0 0 1 4 -4 h56 a4 4 0 0 1 4 4 V230 Z" fill="#1c4fd4" />
+              <text
+                x="84"
+                y="177"
+                text-anchor="middle"
+                font-size="18"
+                font-weight="600"
+                fill="#101823"
+                class="num"
+              >
+                58
+              </text>
+              <text x="84" y="252" text-anchor="middle" font-size="11" fill="#49586b">
+                prefetch 8
+              </text>
+              <text x="84" y="266" text-anchor="middle" font-size="11" fill="#49586b">
+                provider 100 ms
+              </text>
+
+              <!-- bar 2: 152 -->
+              <path d="M178 230 V121.2 a4 4 0 0 1 4 -4 h56 a4 4 0 0 1 4 4 V230 Z" fill="#1c4fd4" />
+              <text
+                x="210"
+                y="107"
+                text-anchor="middle"
+                font-size="18"
+                font-weight="600"
+                fill="#101823"
+                class="num"
+              >
+                152
+              </text>
+              <text x="210" y="252" text-anchor="middle" font-size="11" fill="#49586b">
+                prefetch 32
+              </text>
+              <text x="210" y="266" text-anchor="middle" font-size="11" fill="#49586b">
+                provider 100 ms
+              </text>
+
+              <!-- bar 3: 256 -->
+              <path d="M304 230 V44 a4 4 0 0 1 4 -4 h56 a4 4 0 0 1 4 4 V230 Z" fill="#1c4fd4" />
+              <text
+                x="336"
+                y="30"
+                text-anchor="middle"
+                font-size="18"
+                font-weight="600"
+                fill="#101823"
+                class="num"
+              >
+                256
+              </text>
+              <text x="336" y="252" text-anchor="middle" font-size="11" fill="#49586b">
+                prefetch 32
+              </text>
+              <text x="336" y="266" text-anchor="middle" font-size="11" fill="#49586b">
+                provider 5 ms
+              </text>
+            </svg>
+          </div>
+
+          <p class="note strong">Throughput ≈ prefetch ÷ per-message latency.</p>
+          <p class="note">
+            With a 5 ms provider, per-message time is still 118 ms — about 113 ms of every delivery
+            is the platform, not the provider.
+          </p>
+        </section>
+
+        <!-- PANEL 3 -->
+        <section class="panel" aria-labelledby="p3-label">
+          <h2 class="panel-label" id="p3-label">Headroom</h2>
+          <p class="headline">34×</p>
+
+          <ul class="rows">
+            <li><span>One provider account</span><span class="v">100 /min = 1.7 /s</span></li>
+            <li>
+              <span>One worker (default prefetch)</span
+              ><span class="v">58 /s = 34× an account</span>
+            </li>
+            <li>
+              <span>100 accounts (10,000 /min)</span><span class="v">1 worker at prefetch 32</span>
+            </li>
+          </ul>
+
+          <p class="note strong">The provider is the ceiling, not the platform.</p>
+        </section>
+      </div>
+
+      <footer class="strip">
+        <p>
+          Nothing lost, nothing sent twice across any run: every seeded job ended SENT and the
+          dead-letter queue stayed empty.
+        </p>
+        <p class="right">per-message p50 118–203 ms</p>
+      </footer>
+    </figure>
+  </body>
+</html>

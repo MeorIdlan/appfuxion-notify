@@ -1,5 +1,10 @@
 # Scaling benchmark: what this host actually does
 
+![Scaling and throughput, measured: ingest at 2.2-2.4 k rows/s, delivery from 58 to 256 messages a second, and 34x headroom over one provider account](diagrams/scaling-benchmark.png)
+
+The figure is the summary; the tables below are the evidence behind it, and every number in both came
+out of `tools/benchmark/`'s own output.
+
 Every number below was printed by `tools/benchmark/` on the development host (Windows, podman
 containers for Postgres, Redis and RabbitMQ, Node 24). Nothing here is an estimate: the commands,
 the settings and the raw samples are recorded, and the analysis says what saturated first.

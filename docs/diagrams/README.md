@@ -4,6 +4,12 @@
 same figure exported for the Word document, and `system-architecture.html` is the OpenDesign artifact
 it was produced from.
 
+`scaling-benchmark.html` is the Part 4 results figure: what the benchmark measured, in three panels
+(ingest rate, delivery throughput against concurrency, and the headroom over one provider account).
+`scaling-benchmark.png` is its 1600 x 762 export and is the one embedded in
+[`../scaling-benchmark.md`](../scaling-benchmark.md). Both figures are drawn in the dashboard's design
+tokens, so the documents and the product read as one system.
+
 The written explanation that goes with it is [`../system-design.md`](../system-design.md); the
 decisions behind every element are in
 [`../superpowers/specs/2026-12-08-system-design.md`](../superpowers/specs/2026-12-08-system-design.md).
@@ -61,6 +67,15 @@ The scale callout at the top is the arithmetic that shapes the design: 10M notif
 ~116/s average and ~1,200/s at a ten-times burst, and one provider account allows 100 requests a
 minute per channel. That last number, not API throughput, is the ceiling — so the design scales
 provider accounts and workers, and says so instead of pretending differently.
+
+## The benchmark figure
+
+Three panels, one claim each: ingest runs at 2.2-2.4 k rows/s, so a 2M upload is about fifteen
+minutes; delivery runs from 58 to 256 messages a second, bounded by prefetch divided by per-message
+latency; and one worker is 34x a single provider account, so the quota — not the platform — is the
+ceiling. The ingest bars encode **duration on a shared 0-100 second scale** (42.0 s and 92.8 s)
+rather than row count, because the point they make is that doubling the file doubles the time. The
+footer carries the state the benchmark ended in: every seeded job `SENT`, dead-letter queue empty.
 
 ## Editing
 
