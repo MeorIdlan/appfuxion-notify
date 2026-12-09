@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router';
 import { CampaignStatusPill } from '@/components/CampaignStatusPill';
 import { StatusBreakdown, ThroughputChart } from '@/components/Charts';
 import { Icon } from '@/components/Icon';
+import { StateMessage } from '@/components/StateMessage';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -48,10 +49,13 @@ export function CampaignDetailPage() {
   if (tenantId.length === 0) {
     return (
       <div className="mx-auto w-full max-w-page">
-        <h1 className="text-title text-ink">Set a tenant first</h1>
-        <p className="mt-2 max-w-prose text-body text-ink-muted">
-          A campaign belongs to a tenant, and the API scopes this page by the one in the header.
-        </p>
+        <p className="text-caption font-medium uppercase text-ink-subtle">Campaigns</p>
+        <h1 className="mt-1 text-title text-ink">Campaign</h1>
+        <StateMessage
+          icon="users"
+          title="Set a tenant first"
+          description="A campaign belongs to a tenant, and the API scopes this page by the one in the header."
+        />
       </div>
     );
   }
@@ -75,32 +79,37 @@ export function CampaignDetailPage() {
     const notFound = query.error instanceof ApiError && query.error.status === 404;
 
     return (
-      <div className="mx-auto w-full max-w-prose">
+      <div className="mx-auto w-full max-w-page">
         <p className="text-caption font-medium uppercase text-ink-subtle">Campaigns</p>
-        <h1 className="mt-1 text-title text-ink">
-          {notFound ? 'Campaign not found' : 'The campaign could not be loaded'}
-        </h1>
-        <p className="mt-2 text-body text-ink-muted">
-          {notFound
-            ? `No campaign ${id} belongs to this tenant. It may have been created for another tenant.`
-            : query.error instanceof Error
-              ? query.error.message
-              : 'The request failed.'}
-        </p>
-        <div className="mt-6 flex flex-wrap gap-2">
-          {!notFound && (
-            <Button variant="outline" onClick={() => void query.refetch()}>
-              <Icon name="refresh" size="sm" />
-              Try again
-            </Button>
-          )}
-          <Button variant="outline" asChild>
-            <Link to="/campaigns">
-              <Icon name="arrow-left" size="sm" />
-              Campaigns
-            </Link>
-          </Button>
-        </div>
+        <h1 className="mt-1 text-title text-ink">Campaign</h1>
+        <StateMessage
+          tone={notFound ? 'neutral' : 'danger'}
+          icon={notFound ? 'search' : 'alert'}
+          title={notFound ? 'Campaign not found' : 'The campaign could not be loaded'}
+          description={
+            notFound
+              ? `No campaign ${id} belongs to this tenant. It may have been created for another tenant.`
+              : query.error instanceof Error
+                ? query.error.message
+                : 'The request failed.'
+          }
+          action={
+            <>
+              {!notFound && (
+                <Button variant="outline" onClick={() => void query.refetch()}>
+                  <Icon name="refresh" size="sm" />
+                  Try again
+                </Button>
+              )}
+              <Button variant="outline" asChild>
+                <Link to="/campaigns">
+                  <Icon name="arrow-left" size="sm" />
+                  Campaigns
+                </Link>
+              </Button>
+            </>
+          }
+        />
       </div>
     );
   }

@@ -192,7 +192,7 @@ describe('CampaignsPage', () => {
     renderPage();
 
     expect(await screen.findByText('No campaigns yet')).toBeInTheDocument();
-    expect(screen.getByText('No campaigns')).toBeInTheDocument();
+    expect(screen.queryByText(/of \d+$/)).not.toBeInTheDocument();
   });
 
   it('distinguishes an empty result from an empty tenant', async () => {

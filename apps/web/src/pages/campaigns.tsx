@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 
 import { CampaignStatusPill } from '@/components/CampaignStatusPill';
 import { Icon, type IconName } from '@/components/Icon';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { StateMessage } from '@/components/StateMessage';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -86,16 +86,18 @@ export function CampaignsPage() {
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
   const filtered = search.trim().length > 0 || channel !== '' || status !== '';
+  const isEmpty = query.isSuccess && (data?.data.length ?? 0) === 0;
 
   if (tenantId.length === 0) {
     return (
       <div className="mx-auto w-full max-w-page">
         <p className="text-caption font-medium uppercase text-ink-subtle">Campaigns</p>
-        <h1 className="mt-1 text-title text-ink">Set a tenant first</h1>
-        <p className="mt-2 max-w-prose text-body text-ink-muted">
-          Every campaign belongs to a tenant, and the API scopes this list by the one in the header.
-          Enter an id or slug there and the list appears.
-        </p>
+        <h1 className="mt-1 text-title text-ink">Campaigns</h1>
+        <StateMessage
+          icon="users"
+          title="Set a tenant first"
+          description="Every campaign belongs to a tenant, and the API scopes this list by the one in the header. Enter an id or slug there and the list appears."
+        />
       </div>
     );
   }
@@ -208,165 +210,167 @@ export function CampaignsPage() {
         </div>
 
         {query.isError && (
-          <div className="p-3">
-            <Alert tone="danger">
-              <AlertTitle>The campaign list could not be loaded</AlertTitle>
-              <AlertDescription>
-                {query.error instanceof Error ? query.error.message : 'The request failed.'}
-                <div className="mt-2">
-                  <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-                    <Icon name="refresh" size="sm" />
-                    Try again
-                  </Button>
-                </div>
-              </AlertDescription>
-            </Alert>
+          <div className="border-b border-border p-3">
+            <StateMessage
+              tone="danger"
+              icon="alert"
+              title="The campaign list could not be loaded"
+              description={
+                query.error instanceof Error ? query.error.message : 'The request failed.'
+              }
+              action={
+                <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+                  <Icon name="refresh" size="sm" />
+                  Try again
+                </Button>
+              }
+            />
           </div>
         )}
 
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Campaign</TableHead>
-              <TableHead>Tenant</TableHead>
-              <TableHead>Channel</TableHead>
-              <TableHead className="text-right">Recipients</TableHead>
-              <TableHead className="text-right">Sent</TableHead>
-              <TableHead className="text-right">Failed</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Created</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {query.isPending &&
-              Array.from({ length: 5 }, (_, index) => (
-                <TableRow key={`skeleton-${String(index)}`}>
-                  {Array.from({ length: 8 }, (_, cell) => (
-                    <TableCell key={`skeleton-cell-${String(cell)}`}>
-                      <Skeleton className="h-4 w-20" />
-                    </TableCell>
-                  ))}
+        {query.isSuccess && isEmpty && (
+          <div className="border-b border-border">
+            <StateMessage
+              icon="send"
+              title={filtered ? 'No campaigns match these filters' : 'No campaigns yet'}
+              description={
+                filtered
+                  ? 'Clear the search and the filters to see the whole list.'
+                  : 'Create the first campaign for this tenant and its progress appears here.'
+              }
+              action={
+                filtered ? undefined : (
+                  <Button asChild variant="outline">
+                    <Link to="/campaigns/new">New campaign</Link>
+                  </Button>
+                )
+              }
+            />
+          </div>
+        )}
+
+        {!query.isError && !isEmpty && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Campaign</TableHead>
+                <TableHead>Tenant</TableHead>
+                <TableHead>Channel</TableHead>
+                <TableHead className="text-right">Recipients</TableHead>
+                <TableHead className="text-right">Sent</TableHead>
+                <TableHead className="text-right">Failed</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Created</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {query.isPending &&
+                Array.from({ length: 5 }, (_, index) => (
+                  <TableRow key={`skeleton-${String(index)}`}>
+                    {Array.from({ length: 8 }, (_, cell) => (
+                      <TableCell key={`skeleton-cell-${String(cell)}`}>
+                        <Skeleton className="h-4 w-20" />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+
+              {data?.data.map((campaign) => (
+                <TableRow key={campaign.id}>
+                  <TableCell>
+                    <Link
+                      to={`/campaigns/${campaign.id}`}
+                      className="block max-w-64 truncate text-body-strong text-ink no-underline hover:text-accent hover:underline"
+                    >
+                      {campaign.name}
+                    </Link>
+                    <span className="font-mono text-caption text-ink-subtle" title={campaign.id}>
+                      {shortId(campaign.id)}
+                    </span>
+                  </TableCell>
+                  <TableCell className="max-w-40 truncate font-mono text-caption text-ink-muted">
+                    {tenantId}
+                  </TableCell>
+                  <TableCell>
+                    <span className="flex items-center gap-2 whitespace-nowrap text-ink">
+                      <Icon name={CHANNEL_ICONS[campaign.channel]} size="sm" />
+                      {CHANNEL_LABELS[campaign.channel]}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatCount(campaign.totalRecipients)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatCount(campaign.sentCount)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <span className={campaign.failedCount > 0 ? 'text-danger' : undefined}>
+                      {formatCount(campaign.failedCount)}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <CampaignStatusPill status={campaign.status} />
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-ink-muted">
+                    {formatDateTime(campaign.createdAt)}
+                  </TableCell>
                 </TableRow>
               ))}
+            </TableBody>
+          </Table>
+        )}
 
-            {query.isSuccess && data?.data.length === 0 && (
-              <TableRow className="hover:bg-surface-raised">
-                <TableCell colSpan={8} className="py-10">
-                  <div className="flex flex-col items-center gap-2 text-center">
-                    <span className="flex size-11 items-center justify-center rounded-full bg-surface-sunken text-ink-muted">
-                      <Icon name="send" />
-                    </span>
-                    <p className="text-body-strong text-ink">
-                      {filtered ? 'No campaigns match these filters' : 'No campaigns yet'}
-                    </p>
-                    <p className="max-w-prose text-body text-ink-muted">
-                      {filtered
-                        ? 'Clear the search and the filters to see the whole list.'
-                        : 'Create the first campaign for this tenant and its progress appears here.'}
-                    </p>
-                    {!filtered && (
-                      <Button asChild variant="outline" className="mt-2">
-                        <Link to="/campaigns/new">New campaign</Link>
-                      </Button>
-                    )}
-                  </div>
-                </TableCell>
-              </TableRow>
-            )}
+        {!query.isError && !isEmpty && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-3">
+            <p className="text-caption text-ink-muted" aria-live="polite">
+              {total === 0
+                ? 'No campaigns'
+                : `${formatCount(from)}–${formatCount(to)} of ${formatCount(total)}`}
+            </p>
 
-            {data?.data.map((campaign) => (
-              <TableRow key={campaign.id}>
-                <TableCell>
-                  <Link
-                    to={`/campaigns/${campaign.id}`}
-                    className="block max-w-64 truncate text-body-strong text-ink no-underline hover:text-accent hover:underline"
-                  >
-                    {campaign.name}
-                  </Link>
-                  <span className="font-mono text-caption text-ink-subtle" title={campaign.id}>
-                    {shortId(campaign.id)}
-                  </span>
-                </TableCell>
-                <TableCell className="max-w-40 truncate font-mono text-caption text-ink-muted">
-                  {tenantId}
-                </TableCell>
-                <TableCell>
-                  <span className="flex items-center gap-2 whitespace-nowrap text-ink">
-                    <Icon name={CHANNEL_ICONS[campaign.channel]} size="sm" />
-                    {CHANNEL_LABELS[campaign.channel]}
-                  </span>
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatCount(campaign.totalRecipients)}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatCount(campaign.sentCount)}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  <span className={campaign.failedCount > 0 ? 'text-danger' : undefined}>
-                    {formatCount(campaign.failedCount)}
-                  </span>
-                </TableCell>
-                <TableCell>
-                  <CampaignStatusPill status={campaign.status} />
-                </TableCell>
-                <TableCell className="whitespace-nowrap text-ink-muted">
-                  {formatDateTime(campaign.createdAt)}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            <Pagination className="w-auto">
+              <PaginationContent>
+                <PaginationItem>
+                  <PaginationPrevious
+                    disabled={page <= 1 || query.isPending}
+                    onClick={() => {
+                      setPage((current) => Math.max(1, current - 1));
+                    }}
+                  />
+                </PaginationItem>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-3">
-          <p className="text-caption text-ink-muted" aria-live="polite">
-            {total === 0
-              ? 'No campaigns'
-              : `${formatCount(from)}–${formatCount(to)} of ${formatCount(total)}`}
-          </p>
+                {pageWindow(page, totalPages).map((entry, index) =>
+                  entry === 'gap' ? (
+                    <PaginationItem key={`gap-${String(index)}`}>
+                      <PaginationEllipsis />
+                    </PaginationItem>
+                  ) : (
+                    <PaginationItem key={entry}>
+                      <PaginationLink
+                        isActive={entry === page}
+                        aria-label={`Page ${String(entry)}`}
+                        onClick={() => {
+                          setPage(entry);
+                        }}
+                      >
+                        {entry}
+                      </PaginationLink>
+                    </PaginationItem>
+                  ),
+                )}
 
-          <Pagination className="w-auto">
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  disabled={page <= 1 || query.isPending}
-                  onClick={() => {
-                    setPage((current) => Math.max(1, current - 1));
-                  }}
-                />
-              </PaginationItem>
-
-              {pageWindow(page, totalPages).map((entry, index) =>
-                entry === 'gap' ? (
-                  <PaginationItem key={`gap-${String(index)}`}>
-                    <PaginationEllipsis />
-                  </PaginationItem>
-                ) : (
-                  <PaginationItem key={entry}>
-                    <PaginationLink
-                      isActive={entry === page}
-                      aria-label={`Page ${String(entry)}`}
-                      onClick={() => {
-                        setPage(entry);
-                      }}
-                    >
-                      {entry}
-                    </PaginationLink>
-                  </PaginationItem>
-                ),
-              )}
-
-              <PaginationItem>
-                <PaginationNext
-                  disabled={page >= totalPages || query.isPending}
-                  onClick={() => {
-                    setPage((current) => Math.min(totalPages, current + 1));
-                  }}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        </div>
+                <PaginationItem>
+                  <PaginationNext
+                    disabled={page >= totalPages || query.isPending}
+                    onClick={() => {
+                      setPage((current) => Math.min(totalPages, current + 1));
+                    }}
+                  />
+                </PaginationItem>
+              </PaginationContent>
+            </Pagination>
+          </div>
+        )}
       </Card>
     </div>
   );
