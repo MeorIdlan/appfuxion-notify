@@ -142,11 +142,17 @@ export function NewCampaignPage() {
         </dl>
 
         <div className="mt-6 flex flex-wrap gap-2">
-          <Button onClick={reset}>
+          <Button asChild>
+            <Link to={`/campaigns/${created.id}`}>
+              <Icon name="arrow-right" size="sm" />
+              View campaign
+            </Link>
+          </Button>
+          <Button variant="outline" onClick={reset}>
             <Icon name="plus" size="sm" />
             Create another
           </Button>
-          <Button variant="outline" asChild>
+          <Button variant="ghost" asChild>
             <Link to="/">Back to the overview</Link>
           </Button>
         </div>

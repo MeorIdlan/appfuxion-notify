@@ -1,5 +1,4 @@
-import type { CampaignStatus, Channel } from '@appfuxion/shared';
-
+import type { CampaignStatus, Channel, NotificationStatus } from '@appfuxion/shared';
 /** The API's own snapshot, as it arrives over JSON: dates are ISO strings. */
 export interface Campaign {
   id: string;
@@ -22,4 +21,31 @@ export interface CampaignPage {
   pageSize: number;
   total: number;
   totalPages: number;
+}
+
+export interface FailureReasonCount {
+  reason: string;
+  count: number;
+}
+
+export interface CampaignMetrics {
+  /** Delivered share of the recipients, 0–1. */
+  deliveryRate: number;
+  throughputPerMinute: number;
+  retryQueueSize: number;
+  /** Every notification status, zero-filled. */
+  statusCounts: Record<NotificationStatus, number>;
+  /** The most common failure reasons, largest first. */
+  errorBreakdown: FailureReasonCount[];
+}
+
+export interface CampaignDetails {
+  campaign: Campaign;
+  metrics: CampaignMetrics;
+}
+
+export interface RetryFailuresResult {
+  campaignId: string;
+  requeued: number;
+  status: CampaignStatus;
 }

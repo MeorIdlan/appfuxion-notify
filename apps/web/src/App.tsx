@@ -5,6 +5,7 @@ import { TenantField } from '@/components/TenantField';
 import { useTheme, THEMES, type ThemePreference } from '@/hooks/useTheme';
 import { NewCampaignPage } from '@/pages/new-campaign';
 import { CampaignsPage } from '@/pages/campaigns';
+import { CampaignDetailPage } from '@/pages/campaign-detail';
 import { NotFoundPage } from '@/pages/not-found';
 import { OverviewPage } from '@/pages/overview';
 
@@ -93,6 +94,7 @@ export function App() {
           <Route path="/" element={<OverviewPage />} />
           <Route path="/campaigns" element={<CampaignsPage />} />
           <Route path="/campaigns/new" element={<NewCampaignPage />} />
+          <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
