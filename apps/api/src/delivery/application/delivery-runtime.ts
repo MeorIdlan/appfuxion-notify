@@ -78,6 +78,8 @@ export class DeliveryRuntime implements OnApplicationBootstrap, OnModuleDestroy 
     logEvent(this.logger, 'delivery.runtime.started', {
       status: 'RUNNING',
       feedBatchSize: this.config.feedBatchSize,
+      feedInstances: this.config.feedInstances,
+      feedInstance: this.config.feedInstance,
       prefetch: this.config.prefetch,
       breakerThreshold: this.config.breakerThreshold,
     });

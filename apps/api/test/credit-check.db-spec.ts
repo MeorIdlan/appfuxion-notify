@@ -127,6 +127,7 @@ describe('credit check (FR-28)', () => {
         campaignId: campaign.id,
         recipientId: recipient.id,
         channel: 'EMAIL',
+        shard: 0,
         status: 'SENT',
         idempotencyKey: 'earlier-key',
       },

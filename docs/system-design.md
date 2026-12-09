@@ -141,10 +141,12 @@ The requirement's largest case, stage by stage, with the numbers each stage actu
    modest box and around a minute on a tuned primary. Campaign counters live on the campaign row, so
    nothing has to aggregate jobs later.
 3. **Feed the queue in waves.** The feeder reads due jobs from `notification_jobs` on the
-   `(status, scheduled_at)` index in batches of `DELIVERY_FEED_BATCH` (200) and publishes them
-   with publisher confirms, at the rate the quota allows. Two million messages are never in the
-   broker at once: the queue holds minutes of work, so a broker restart is cheap and memory is
-   bounded by design rather than by luck.
+   `(shard, status, scheduled_at)` index in batches of `DELIVERY_FEED_BATCH` (200) and publishes them
+   with publisher confirms, at the rate the quota allows. A campaign's jobs all share one shard (a
+   hash of the campaign id), so several feeder processes take disjoint shards instead of contending
+   over one global order, and a 2M campaign cannot push every other tenant's work behind it
+   (`docs/scaling.md` §3). Two million messages are never in the broker at once: the queue holds
+   minutes of work, so a broker restart is cheap and memory is bounded by design rather than by luck.
 4. **Deliver.** Workers claim by channel and call the provider inside its bucket. At 100/min per
    account one account finishes 2M in about **14 days**, so the plan is a schedule the customer can
    see — spread across channels, accounts and the agreed send window.
@@ -339,13 +341,14 @@ The built schema (`apps/api/prisma/schema.prisma`) is the minimum the requiremen
 | `tenants` | Company, timezone, monthly message limit, remaining credits | by `id` / `slug` |
 | `campaigns` | Channel, template, schedule, status, recipient/sent/failed counters | `(tenant_id, status)`, `(tenant_id, created_at)` |
 | `recipients` | The uploaded row: recipient id, email, phone, timezone | unique `(campaign_id, recipient_id)` |
-| `notification_jobs` | The delivery unit: status, retries, schedule, idempotency key | `(tenant_id, status)`, `(campaign_id, status)`, `(status, scheduled_at)` for due work |
+| `notification_jobs` | The delivery unit: status, retries, schedule, idempotency key, feed shard | `(tenant_id, status)`, `(campaign_id, status)`, `(shard, status, scheduled_at)` for due work |
 | `delivery_attempts` | Every provider call: attempt, provider, outcome, response | unique `(job_id, attempt)` |
 
 Three choices in that model are load-bearing:
 
-- **`(status, scheduled_at)` on jobs** turns "what is due now" into a range scan instead of a table
-  scan; the feeder's whole throughput depends on it.
+- **`(shard, status, scheduled_at)` on jobs** turns "what is due on my partition" into a range scan
+  instead of a table scan; the feeder's whole throughput depends on it, and the leading shard column
+  is what lets more than one feeder work the table without fighting.
 - **A unique `idempotency_key`** is the actual guarantee behind §4.1 — the database, not the
   application, refuses a second job for the same message.
 - **Denormalised campaign counters** keep list and detail queries off the job table. At ten million a

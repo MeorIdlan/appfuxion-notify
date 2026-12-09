@@ -134,6 +134,9 @@ model NotificationJob {
   recipientId    String             @db.Uuid
   channel        Channel
   status         NotificationStatus @default(PENDING)
+  /// The feed partition this job belongs to (FR-32): a hash of the campaign, so a campaign's
+  /// jobs share one shard and one big campaign cannot occupy the whole feed.
+  shard          Int                @db.SmallInt
   retryCount     Int                @default(0)
   scheduledAt    DateTime           @default(now()) @db.Timestamptz(3)
   /// When the feeder handed this job to the broker. The lease makes a second feeder pass
@@ -152,7 +155,7 @@ model NotificationJob {
 
   @@index([tenantId, status])
   @@index([campaignId, status])
-  @@index([status, scheduledAt])
+  @@index([shard, status, scheduledAt])
   @@map("notification_jobs")
 }
 

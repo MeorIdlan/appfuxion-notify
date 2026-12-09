@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-
 import { Injectable } from '@nestjs/common';
 import type { CampaignStatus, NotificationStatus } from '@appfuxion/shared';
 
@@ -8,6 +7,7 @@ import type { CampaignMeasurement } from '../application/campaign-metrics.js';
 import { Campaign, type CampaignSnapshot } from '../domain/campaign.js';
 import type { RecipientRow } from '../domain/recipient-row.js';
 import { domainEvent, type DomainEvent } from '../../shared/domain/domain-event.js';
+import { shardFor } from '../../shared/domain/shard.js';
 import type { TenantId } from '../../shared/domain/tenant-id.js';
 import type { RuleDecision } from '../../rules/domain/rule.js';
 import type { CampaignPageQuery, CampaignPageResult } from '../application/campaign-page.js';
@@ -63,6 +63,10 @@ export class PrismaCampaignRepository extends CampaignRepository {
   ): Promise<BatchWriteResult> {
     const tenantId = campaign.tenantId.value;
     const scheduledAt = campaign.scheduleTime ?? new Date();
+    // The feed partition (FR-32). A campaign-affine shard is written with the job, not derived on
+    // read: the lease filters on this column through an index, and a campaign cannot straddle
+    // shards because every job of it is written here.
+    const shard = shardFor(campaign.id);
     // The decisions are aligned with `rows`; the write is keyed by recipient id because the
     // store may already hold a recipient from an earlier batch of the same upload.
     const decisionByRecipient = new Map(
@@ -103,6 +107,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
             recipientId: recipient.id,
             channel: campaign.channel,
             status,
+            shard,
             retryCount: 0,
             scheduledAt: scheduledAtFor(decision, scheduledAt),
             correlationId,

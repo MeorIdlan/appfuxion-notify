@@ -41,6 +41,7 @@ async function seedGraph(slug: string) {
       campaignId: campaign.id,
       recipientId: recipient.id,
       channel: 'EMAIL',
+      shard: 0,
       idempotencyKey: `${slug}-job-1`,
     },
   });
@@ -103,6 +104,7 @@ describe('schema', () => {
           campaignId: campaign.id,
           recipientId: recipient.id,
           channel: 'SMS',
+          shard: 0,
           idempotencyKey: job.idempotencyKey,
         },
       }),

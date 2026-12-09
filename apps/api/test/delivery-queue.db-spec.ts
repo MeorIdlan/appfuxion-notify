@@ -21,6 +21,8 @@ const config: DeliveryConfig = {
   providerTimeoutMs: 1_000,
   feedBatchSize: 10,
   feedIntervalMs: 1_000,
+  feedInstances: 1,
+  feedInstance: 0,
   leaseMs: 60_000,
   processingTimeoutMs: 300_000,
   prefetch: 4,

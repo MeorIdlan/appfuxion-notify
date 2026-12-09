@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Channel } from '@appfuxion/shared';
 
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import { shardsForInstance } from '../../shared/domain/shard.js';
 import { TenantId } from '../../shared/domain/tenant-id.js';
 import { appendEvents } from '../../shared/infrastructure/outbox-writer.js';
 import { Notification } from '../domain/notification.js';
@@ -28,14 +29,27 @@ interface LeasedRow {
  * Postgres as the delivery system of record (FR-19). The feeder leases with one statement
  * that skips rows another feeder is working on, and the worker claims with a conditional
  * update, so neither needs a distributed lock to be safe.
+ *
+ * The lease is also the partition (FR-32): a process leases only the shards it was assigned, so
+ * feed capacity scales by starting more processes instead of contending over one order.
  */
 @Injectable()
 export class PrismaDeliveryStore extends DeliveryStore {
+  private readonly shardFilter: Prisma.Sql;
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(DELIVERY_CONFIG) private readonly config: DeliveryConfig,
   ) {
     super();
+
+    // One instance keeps the statement it always ran: no predicate, no plan change.
+    this.shardFilter =
+      config.feedInstances === 1
+        ? Prisma.empty
+        : Prisma.sql`AND shard IN (${Prisma.join(
+            shardsForInstance(config.feedInstance, config.feedInstances),
+          )})`;
   }
 
   override async leaseDueJobs(limit: number, now: Date): Promise<QueuedDelivery[]> {
@@ -49,6 +63,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
         WHERE status IN ('PENDING', 'DELAYED')
           AND "scheduledAt" <= ${now}
           AND ("enqueuedAt" IS NULL OR "enqueuedAt" < ${staleBefore})
+          ${this.shardFilter}
         ORDER BY "scheduledAt", id
         LIMIT ${limit}::int
         FOR UPDATE SKIP LOCKED

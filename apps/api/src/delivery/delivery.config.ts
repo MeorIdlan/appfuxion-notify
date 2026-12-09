@@ -1,3 +1,5 @@
+import { assertFeedAssignment } from '../shared/domain/shard.js';
+
 export const DELIVERY_CONFIG = 'DELIVERY_CONFIG';
 
 /**
@@ -16,6 +18,13 @@ export interface DeliveryConfig {
   feedBatchSize: number;
   /** Pause between passes that found nothing (or less than a full batch). */
   feedIntervalMs: number;
+  /**
+   * How many feeder processes split the job table (FR-32). One instance takes every shard and
+   * behaves exactly as a single feeder always has; N instances take disjoint shards.
+   */
+  feedInstances: number;
+  /** Which of those processes this one is: 0 .. feedInstances-1. */
+  feedInstance: number;
   /** How long a job may sit in the broker before the feeder considers the lease lost. */
   leaseMs: number;
   /** A job stuck in PROCESSING past this age is returned to PENDING (a crashed worker). */
@@ -53,6 +62,8 @@ const DEFAULTS = {
   providerTimeoutMs: 5_000,
   feedBatchSize: 200,
   feedIntervalMs: 1_000,
+  feedInstances: 1,
+  feedInstance: 0,
   leaseMs: 60_000,
   processingTimeoutMs: 300_000,
   prefetch: 8,
@@ -68,6 +79,13 @@ const DEFAULTS = {
 } as const;
 
 export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryConfig {
+  const feedInstances = readInteger(env.DELIVERY_FEED_INSTANCES, DEFAULTS.feedInstances);
+  const feedInstance = readCount(env.DELIVERY_FEED_INSTANCE, DEFAULTS.feedInstance);
+
+  // An overlapping or idle assignment is a deployment mistake; fail here, where the message can
+  // name both numbers, rather than as work nobody leases.
+  assertFeedAssignment(feedInstance, feedInstances);
+
   return {
     enabled: readBoolean(env.DELIVERY_WORKER_ENABLED, DEFAULTS.enabled),
     rabbitUrl: env.RABBITMQ_URL?.trim() || DEFAULTS.rabbitUrl,
@@ -75,6 +93,8 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
     providerTimeoutMs: readInteger(env.PROVIDER_TIMEOUT_MS, DEFAULTS.providerTimeoutMs),
     feedBatchSize: readInteger(env.DELIVERY_FEED_BATCH, DEFAULTS.feedBatchSize),
     feedIntervalMs: readInteger(env.DELIVERY_FEED_INTERVAL_MS, DEFAULTS.feedIntervalMs),
+    feedInstances,
+    feedInstance,
     leaseMs: readInteger(env.DELIVERY_LEASE_MS, DEFAULTS.leaseMs),
     processingTimeoutMs: readInteger(
       env.DELIVERY_PROCESSING_TIMEOUT_MS,
@@ -111,4 +131,11 @@ function readInteger(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
 
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/** Zero is a legal value here (instance 0), so this reader accepts it. */
+function readCount(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }

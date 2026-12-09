@@ -58,7 +58,7 @@ One feeder process cannot be the answer to 2M, and two feeder processes over one
 mostly find each other's locked rows. The job table gains a `shard` column:
 
 ```
-shard = fnv1a(campaignId) % 16
+shard = md5(campaignId)[0..6] % 16
 ```
 
 - **Campaign-affine.** A campaign's jobs all live in one shard, so a 2M campaign occupies one
@@ -69,8 +69,14 @@ shard = fnv1a(campaignId) % 16
 - **Selection by deployment.** A process takes the shards where `shard % DELIVERY_FEED_INSTANCES =
   DELIVERY_FEED_INSTANCE`. One instance (the default) takes all sixteen and behaves exactly as
   before; four instances take four each and never touch each other's rows.
-- **Indexed.** `(shard, status, scheduledAt)` replaces `(status, scheduledAt)`, so a lease is an
-  index range per shard, ordered by due time, with `SKIP LOCKED` doing the coordination.
+- **Indexed.** `(shard, status, scheduledAt)` replaces the two global due-time indexes, so a lease is
+  an index range per shard, ordered by due time, with `SKIP LOCKED` doing the coordination.
+- **Written at ingest, not derived on read.** The campaign repository writes the shard with the job,
+  and the migration backfills existing rows with the same expression, so a database that predates the
+  column is correct the moment it is migrated (the test suite asserts the two agree).
+- **Validated at boot.** An instance index outside `0..instances-1`, more instances than shards, or a
+  fractional count is refused with both numbers named: an overlapping or unserved assignment is a
+  deployment mistake, not a degraded mode.
 
 The cost is one `smallint` per job row and one wider index. The benefit is linear feeder scaling and
 a fairness unit that matches the thing that actually gets big: one campaign.
@@ -166,6 +172,7 @@ actual figure.
 | bucket rate | `DELIVERY_RATE_LIMIT_PER_MINUTE` (100), shared across workers via Redis |
 | accounts | `DELIVERY_ACCOUNTS_PER_CHANNEL` (1), used by the estimate and the backlog bound |
 | feed batch | `DELIVERY_FEED_BATCH` (200) |
+| feed partition | `DELIVERY_FEED_INSTANCES` / `DELIVERY_FEED_INSTANCE`, over 16 fixed shards (`SHARD_COUNT`) |
 | ingest batch | the parser's 500-row batch (`CsvRecipientParser`) |
 | queue high/low water | `DELIVERY_QUEUE_HIGH_WATER` (5,000) / `DELIVERY_QUEUE_LOW_WATER` (1,000) |
 | queue ceiling | `DELIVERY_QUEUE_MAX` (20,000) |
