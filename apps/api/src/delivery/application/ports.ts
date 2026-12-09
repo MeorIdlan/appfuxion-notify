@@ -62,7 +62,7 @@ export interface ProviderRequest {
   attempt: number;
   idempotencyKey: string;
   correlationId: string | null;
-  recipient: { email: string | null; phone: string | null };
+  recipient: { recipientId: string; email: string | null; phone: string | null };
   subject: string;
   body: string;
 }

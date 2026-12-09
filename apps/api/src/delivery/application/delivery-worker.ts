@@ -107,7 +107,11 @@ export class DeliveryWorker {
       attempt: claimed.attempt,
       idempotencyKey: claimed.notification.idempotencyKey,
       correlationId: claimed.correlationId,
-      recipient: { email: claimed.recipient.email, phone: claimed.recipient.phone },
+      recipient: {
+        recipientId: claimed.recipient.recipientId,
+        email: claimed.recipient.email,
+        phone: claimed.recipient.phone,
+      },
       subject: claimed.campaignName,
       body: renderTemplate(claimed.template, values),
     };

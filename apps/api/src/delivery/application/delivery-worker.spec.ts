@@ -136,7 +136,7 @@ describe('DeliveryWorker', () => {
         subject: 'Winter sale',
         body: 'Hello r-42',
         idempotencyKey: 'key-1',
-        recipient: { email: 'r42@example.com', phone: null },
+        recipient: { recipientId: 'r-42', email: 'r42@example.com', phone: null },
       }),
     ]);
     expect(delivery?.notification.currentStatus).toBe('SENT');
