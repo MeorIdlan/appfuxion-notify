@@ -89,6 +89,10 @@ class FakeStore extends DeliveryStore {
   releaseLease(): Promise<void> {
     return Promise.resolve();
   }
+
+  completeFinishedCampaigns(): Promise<number> {
+    return Promise.resolve(0);
+  }
 }
 
 class FakeProvider extends ProviderClient {

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Channel } from '@appfuxion/shared';
 
+import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import { TenantId } from '../../shared/domain/tenant-id.js';
 import { appendEvents } from '../../shared/infrastructure/outbox-writer.js';
@@ -85,6 +86,24 @@ export class PrismaDeliveryStore extends DeliveryStore {
     });
   }
 
+  override async completeFinishedCampaigns(): Promise<number> {
+    return this.prisma.$executeRaw`
+      UPDATE campaigns AS campaign
+      SET status = CASE
+            WHEN campaign."sentCount" = 0 AND campaign."failedCount" > 0
+              THEN 'FAILED'::"CampaignStatus"
+            ELSE 'COMPLETED'::"CampaignStatus"
+          END,
+          "updatedAt" = now()
+      WHERE campaign.status = 'RUNNING'
+        AND NOT EXISTS (
+          SELECT 1 FROM notification_jobs AS job
+          WHERE job."campaignId" = campaign.id
+            AND job.status IN ('PENDING', 'PROCESSING', 'DELAYED')
+        )
+    `;
+  }
+
   override async claim(queued: QueuedDelivery): Promise<ClaimedDelivery | null> {
     return this.prisma.$transaction(async (tx) => {
       // The whole guarantee: only a PENDING row can become PROCESSING, and only once.
@@ -159,6 +178,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
       });
 
       await appendEvents(tx, claimed.notification.pullEvents());
+      await settleCampaign(tx, claimed);
     });
   }
 
@@ -167,7 +187,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
       await tx.notificationJob.update({
         where: { id: claimed.jobId },
         data: {
-          status: 'FAILED',
+          status: claimed.notification.currentStatus,
           retryCount: claimed.notification.currentRetryCount,
           scheduledAt: claimed.notification.currentScheduledAt,
         },
@@ -188,6 +208,37 @@ export class PrismaDeliveryStore extends DeliveryStore {
       });
 
       await appendEvents(tx, claimed.notification.pullEvents());
+      await settleCampaign(tx, claimed);
     });
   }
+}
+
+/**
+ * Moves the campaign's read model with its jobs (FR-12). The counters are incremental
+ * because a campaign is never aggregated over millions of jobs on read, and RUNNING is
+ * set by the first outcome. Whether the campaign is *finished* is decided separately, by
+ * `completeFinishedCampaigns`: a per-delivery check races between workers that commit
+ * their own job while the others are still uncommitted, and the loser of that race would
+ * leave the campaign RUNNING forever. A retryable failure counts nothing - the job is back
+ * in PENDING and the campaign is not finished with it.
+ */
+async function settleCampaign(
+  tx: Prisma.TransactionClient,
+  claimed: ClaimedDelivery,
+): Promise<void> {
+  const outcome = claimed.notification.currentStatus;
+
+  if (outcome !== 'SENT' && outcome !== 'FAILED') {
+    return;
+  }
+
+  await tx.campaign.update({
+    where: { id: claimed.campaignId },
+    data: outcome === 'SENT' ? { sentCount: { increment: 1 } } : { failedCount: { increment: 1 } },
+  });
+
+  await tx.campaign.updateMany({
+    where: { id: claimed.campaignId, status: 'SCHEDULED' },
+    data: { status: 'RUNNING' },
+  });
 }

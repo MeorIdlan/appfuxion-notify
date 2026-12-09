@@ -31,6 +31,7 @@ function job(id: string, channel: QueuedDelivery['channel'] = 'EMAIL'): QueuedDe
 class FakeStore extends DeliveryStore {
   leased: QueuedDelivery[] = [];
   recovered = 0;
+  completed = 0;
   released: string[][] = [];
   readonly order: string[] = [];
 
@@ -42,6 +43,11 @@ class FakeStore extends DeliveryStore {
   recoverStalled(): Promise<number> {
     this.order.push('recover');
     return Promise.resolve(this.recovered);
+  }
+
+  completeFinishedCampaigns(): Promise<number> {
+    this.order.push('complete');
+    return Promise.resolve(this.completed);
   }
 
   releaseLease(jobIds: string[]): Promise<void> {
@@ -116,7 +122,7 @@ describe('DeliveryFeeder', () => {
 
     await feeder.tick();
 
-    expect(store.order).toEqual(['recover', 'lease']);
+    expect(store.order).toEqual(['recover', 'complete', 'lease']);
     expect(store.recovered).toBe(3);
   });
 });

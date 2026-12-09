@@ -86,6 +86,14 @@ export abstract class DeliveryStore {
   /** Hands work back after a failed publish so the next pass can retry it immediately. */
   abstract releaseLease(jobIds: string[]): Promise<void>;
 
+  /**
+   * Closes campaigns that have no job left in flight. It runs as one statement on a sweep
+   * rather than inside each delivery, because a per-delivery check races: two workers whose
+   * jobs are the last two can each still see the other's uncommitted row and neither would
+   * finish the campaign.
+   */
+  abstract completeFinishedCampaigns(): Promise<number>;
+
   /** Claims one job for this worker; null when someone else already did. */
   abstract claim(queued: QueuedDelivery): Promise<ClaimedDelivery | null>;
 

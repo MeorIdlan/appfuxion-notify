@@ -291,3 +291,142 @@ describe('PrismaDeliveryStore outcomes', () => {
     expect(TenantId.create(seeded.tenantId).equals(claimed.notification.tenantId)).toBe(true);
   });
 });
+
+describe('campaign progress', () => {
+  async function seedCampaign(jobs: number): Promise<{
+    tenantId: string;
+    campaignId: string;
+    jobIds: string[];
+  }> {
+    const tenant = await prisma.tenant.create({
+      data: { slug: `tenant-${randomUUID()}`, name: 'Acme Inc' },
+    });
+    const campaign = await prisma.campaign.create({
+      data: {
+        tenantId: tenant.id,
+        name: 'Winter sale',
+        channel: 'EMAIL',
+        template: 'Hello {{recipientId}}',
+        status: 'SCHEDULED',
+        totalRecipients: jobs,
+      },
+    });
+
+    const jobIds: string[] = [];
+
+    for (let index = 0; index < jobs; index += 1) {
+      const recipient = await prisma.recipient.create({
+        data: {
+          tenantId: tenant.id,
+          campaignId: campaign.id,
+          recipientId: `r-${index}`,
+          email: `r-${index}@example.com`,
+        },
+      });
+      const job = await prisma.notificationJob.create({
+        data: {
+          tenantId: tenant.id,
+          campaignId: campaign.id,
+          recipientId: recipient.id,
+          channel: 'EMAIL',
+          scheduledAt: new Date(Date.now() - 1_000),
+          idempotencyKey: `key-${randomUUID()}`,
+        },
+      });
+      jobIds.push(job.id);
+    }
+
+    return { tenantId: tenant.id, campaignId: campaign.id, jobIds };
+  }
+
+  async function claimJob(seeded: { tenantId: string; campaignId: string }, jobId: string) {
+    const claimed = await store.claim({
+      jobId,
+      tenantId: seeded.tenantId,
+      campaignId: seeded.campaignId,
+      channel: 'EMAIL',
+      retryCount: 0,
+      correlationId: null,
+    });
+
+    if (claimed === null) {
+      throw new Error('the seeded job should have been claimable');
+    }
+
+    return claimed;
+  }
+
+  async function deliver(
+    seeded: { tenantId: string; campaignId: string },
+    jobId: string,
+    outcome: 'SENT' | 'FAILED',
+  ): Promise<void> {
+    const claimed = await claimJob(seeded, jobId);
+
+    if (outcome === 'SENT') {
+      claimed.notification.markSent();
+      await store.recordSent(claimed, {
+        messageId: randomUUID(),
+        provider: 'email',
+        acceptedAt: new Date(),
+      });
+      return;
+    }
+
+    claimed.notification.markFailed('provider responded 503');
+    await store.recordFailure(claimed, new ProviderError('provider responded 503', true, 'email'));
+  }
+
+  /** The feeder's sweep is what closes a campaign; each delivery only counts itself. */
+  async function sweep(): Promise<void> {
+    await store.completeFinishedCampaigns();
+  }
+
+  it('marks a campaign RUNNING on the first result and COMPLETED when the last job settles', async () => {
+    const seeded = await seedCampaign(2);
+
+    await deliver(seeded, seeded.jobIds[0] as string, 'SENT');
+    await sweep();
+
+    let campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: seeded.campaignId } });
+    expect(campaign).toMatchObject({ status: 'RUNNING', sentCount: 1, failedCount: 0 });
+
+    await deliver(seeded, seeded.jobIds[1] as string, 'SENT');
+    await sweep();
+
+    campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: seeded.campaignId } });
+    expect(campaign).toMatchObject({ status: 'COMPLETED', sentCount: 2, failedCount: 0 });
+  });
+
+  it('counts a partial failure and still completes the campaign', async () => {
+    const seeded = await seedCampaign(2);
+
+    await deliver(seeded, seeded.jobIds[0] as string, 'SENT');
+    await deliver(seeded, seeded.jobIds[1] as string, 'FAILED');
+    await sweep();
+
+    const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: seeded.campaignId } });
+    expect(campaign).toMatchObject({ status: 'COMPLETED', sentCount: 1, failedCount: 1 });
+  });
+
+  it('marks a campaign FAILED when nothing was delivered', async () => {
+    const seeded = await seedCampaign(1);
+
+    await deliver(seeded, seeded.jobIds[0] as string, 'FAILED');
+    await sweep();
+
+    const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: seeded.campaignId } });
+    expect(campaign).toMatchObject({ status: 'FAILED', sentCount: 0, failedCount: 1 });
+  });
+
+  it('leaves a campaign alone while one of its jobs is still in flight', async () => {
+    const seeded = await seedCampaign(2);
+
+    await deliver(seeded, seeded.jobIds[0] as string, 'SENT');
+    await sweep();
+
+    const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: seeded.campaignId } });
+    expect(campaign.status).toBe('RUNNING');
+    await expect(store.completeFinishedCampaigns()).resolves.toBe(0);
+  });
+});

@@ -44,6 +44,12 @@ export class DeliveryFeeder {
       logEvent(this.logger, 'delivery.feed.recovered', { count: recovered, status: 'PENDING' });
     }
 
+    const completed = await this.store.completeFinishedCampaigns();
+
+    if (completed > 0) {
+      logEvent(this.logger, 'delivery.feed.completed', { count: completed, status: 'COMPLETED' });
+    }
+
     const jobs = await this.store.leaseDueJobs(this.config.feedBatchSize, now);
 
     if (jobs.length === 0) {
