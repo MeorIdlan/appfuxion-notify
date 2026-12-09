@@ -27,6 +27,14 @@ export abstract class CampaignRepository {
   abstract discard(campaignId: string): Promise<void>;
   abstract findPage(query: CampaignPageQuery): Promise<CampaignPageResult>;
   abstract findDetails(tenantId: TenantId, campaignId: string): Promise<CampaignMeasurement | null>;
+
+  /**
+   * Jobs the tenant still owes: `PENDING`, `PROCESSING` and `DELAYED` (FR-33). The door uses it to
+   * refuse a campaign the platform cannot promise to drain, and it is scoped by tenant so one
+   * tenant's backlog never counts against another's.
+   */
+  abstract countInFlight(tenantId: TenantId): Promise<number>;
+
   abstract requeueFailures(
     tenantId: TenantId,
     campaignId: string,

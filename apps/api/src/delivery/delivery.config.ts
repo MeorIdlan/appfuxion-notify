@@ -31,6 +31,20 @@ export interface DeliveryConfig {
   processingTimeoutMs: number;
   /** In-flight messages per channel per process. */
   prefetch: number;
+  /**
+   * Back-pressure (FR-33). A delivery queue is a buffer, and an unbounded buffer hides a mismatch:
+   * the broker refuses a publish past `queueMax` (overflow dead-letters), and the feeder stops
+   * feeding a channel between `queueLowWater` and `queueHighWater` so it does not oscillate.
+   */
+  queueMax: number;
+  queueHighWater: number;
+  queueLowWater: number;
+  /**
+   * The longest a tenant's in-flight backlog may take to drain, in minutes, before an upload is
+   * refused with 429 and a Retry-After. At 100/min an account drains 144k a day, so the default
+   * (14 days) is the ceiling of what one account, one channel can promise.
+   */
+  maxBacklogMinutes: number;
   /** Redis: shared token buckets and dedup keys (FR-16). */
   redisUrl: string;
   /** Tokens per channel per window; the provider's quota is the default. */
@@ -67,6 +81,10 @@ const DEFAULTS = {
   leaseMs: 60_000,
   processingTimeoutMs: 300_000,
   prefetch: 8,
+  queueMax: 20_000,
+  queueHighWater: 5_000,
+  queueLowWater: 1_000,
+  maxBacklogMinutes: 20_160,
   redisUrl: 'redis://localhost:6379',
   rateLimitPerMinute: 100,
   rateLimitWindowMs: 60_000,
@@ -86,6 +104,19 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
   // name both numbers, rather than as work nobody leases.
   assertFeedAssignment(feedInstance, feedInstances);
 
+  const queueMax = readInteger(env.DELIVERY_QUEUE_MAX, DEFAULTS.queueMax);
+  const queueHighWater = readInteger(env.DELIVERY_QUEUE_HIGH_WATER, DEFAULTS.queueHighWater);
+  const queueLowWater = readCount(env.DELIVERY_QUEUE_LOW_WATER, DEFAULTS.queueLowWater);
+
+  // low < high <= max, or the feeder either oscillates on every message or feeds a queue that the
+  // broker is about to start refusing.
+  if (!(queueLowWater < queueHighWater && queueHighWater <= queueMax)) {
+    throw new Error(
+      `back-pressure thresholds must satisfy 0 <= DELIVERY_QUEUE_LOW_WATER (${String(queueLowWater)}) ` +
+        `< DELIVERY_QUEUE_HIGH_WATER (${String(queueHighWater)}) <= DELIVERY_QUEUE_MAX (${String(queueMax)})`,
+    );
+  }
+
   return {
     enabled: readBoolean(env.DELIVERY_WORKER_ENABLED, DEFAULTS.enabled),
     rabbitUrl: env.RABBITMQ_URL?.trim() || DEFAULTS.rabbitUrl,
@@ -101,6 +132,10 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
       DEFAULTS.processingTimeoutMs,
     ),
     prefetch: readInteger(env.DELIVERY_PREFETCH, DEFAULTS.prefetch),
+    queueMax,
+    queueHighWater,
+    queueLowWater,
+    maxBacklogMinutes: readInteger(env.DELIVERY_MAX_BACKLOG_MINUTES, DEFAULTS.maxBacklogMinutes),
     redisUrl: env.REDIS_URL?.trim() || DEFAULTS.redisUrl,
     rateLimitPerMinute: readInteger(
       env.DELIVERY_RATE_LIMIT_PER_MINUTE,

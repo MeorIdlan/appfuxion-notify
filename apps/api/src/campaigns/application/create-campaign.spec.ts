@@ -10,6 +10,8 @@ import { CreditCheckRule } from '../../rules/domain/credit-check.rule.js';
 import { QuotaStore, type TenantQuota } from '../../rules/application/quota.store.js';
 import { RuleEngine, type Rule, type RuleDecision } from '../../rules/domain/rule.js';
 import { CsvRecipientParser } from '../infrastructure/csv-recipient-parser.js';
+import { deliveryConfig } from '../../delivery/delivery.config.js';
+import { CampaignBacklogExceeded } from './campaign-backlog-exceeded.js';
 import { CreateCampaign, type CreateCampaignCommand } from './create-campaign.js';
 import type { CampaignPageResult } from './campaign-page.js';
 import { CampaignRepository, type BatchWriteResult } from './ports.js';
@@ -23,6 +25,7 @@ class FakeRepository extends CampaignRepository {
   finished: Campaign | null = null;
   discarded: string[] = [];
   failOnAppend: Error | null = null;
+  inFlight = 0;
 
   create(campaign: Campaign): Promise<void> {
     this.created.push(campaign);
@@ -55,6 +58,10 @@ class FakeRepository extends CampaignRepository {
 
   findPage(): Promise<CampaignPageResult> {
     return Promise.resolve({ items: [], total: 0 });
+  }
+
+  countInFlight(): Promise<number> {
+    return Promise.resolve(this.inFlight);
   }
 
   findDetails(): Promise<null> {
@@ -106,6 +113,7 @@ function useCase(
   rules: Rule<NotificationRuleContext>[] = [],
   campaignRules: Rule<CampaignRuleContext>[] = [],
   quota = new FakeQuota(),
+  config = deliveryConfig({}),
 ) {
   return new CreateCampaign(
     repository,
@@ -114,6 +122,7 @@ function useCase(
     quota,
     new RuleEngine<CampaignRuleContext>(campaignRules),
     new RuleEngine<NotificationRuleContext>(rules),
+    config,
   );
 }
 
@@ -359,5 +368,40 @@ describe('CreateCampaign', () => {
     expect(snapshot.totalRecipients).toBe(2);
     expect(quota.reads).toBe(1);
     expect(repository.finished).not.toBeNull();
+  });
+
+  it('refuses an upload when the tenant backlog is beyond what the platform will drain', async () => {
+    const repository = new FakeRepository();
+    // 100/min x 1 account x 10 minutes of tolerance = 1,000 in flight is the bound.
+    const config = deliveryConfig({ DELIVERY_MAX_BACKLOG_MINUTES: '10' });
+    repository.inFlight = 1_500;
+
+    await expect(
+      useCase(repository, [], [], new FakeQuota(), config).execute(command(['r1,p1@example.com,'])),
+    ).rejects.toBeInstanceOf(CampaignBacklogExceeded);
+
+    expect(repository.created).toEqual([]);
+    expect(repository.discarded).toEqual([]);
+  });
+
+  it('refuses nothing while the tenant backlog still fits the bound', async () => {
+    const repository = new FakeRepository();
+    const config = deliveryConfig({ DELIVERY_MAX_BACKLOG_MINUTES: '10' });
+    repository.inFlight = 1_000;
+
+    const snapshot = await useCase(repository, [], [], new FakeQuota(), config).execute(
+      command(['r1,p1@example.com,']),
+    );
+
+    expect(snapshot.totalRecipients).toBe(1);
+    expect(repository.created).toHaveLength(1);
+  });
+
+  it('states how long the caller should wait before retrying', () => {
+    const error = new CampaignBacklogExceeded(4_000, 1_000, 100);
+
+    // 3,000 messages over the bound at 100/min is 30 minutes.
+    expect(error.retryAfterSeconds).toBe(1_800);
+    expect(error.message).toMatch(/4,000 messages in flight/);
   });
 });

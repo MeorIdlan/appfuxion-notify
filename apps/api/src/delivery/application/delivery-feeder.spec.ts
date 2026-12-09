@@ -16,6 +16,10 @@ const config: DeliveryConfig = {
   leaseMs: 60_000,
   processingTimeoutMs: 300_000,
   prefetch: 1,
+  queueMax: 20_000,
+  queueHighWater: 5_000,
+  queueLowWater: 1_000,
+  maxBacklogMinutes: 20_160,
   redisUrl: 'redis://unused',
   rateLimitPerMinute: 100,
   rateLimitWindowMs: 60_000,
@@ -44,10 +48,22 @@ class FakeStore extends DeliveryStore {
   completed = 0;
   released: string[][] = [];
   readonly order: string[] = [];
+  /** The channel set each lease was asked for, so back-pressure is visible to a test. */
+  readonly leaseChannels: (readonly string[] | undefined)[] = [];
 
-  leaseDueJobs(): Promise<QueuedDelivery[]> {
+  leaseDueJobs(
+    _limit: number,
+    _now: Date,
+    channels?: readonly QueuedDelivery['channel'][],
+  ): Promise<QueuedDelivery[]> {
     this.order.push('lease');
-    return Promise.resolve(this.leased);
+    this.leaseChannels.push(channels);
+
+    if (channels === undefined) {
+      return Promise.resolve(this.leased);
+    }
+
+    return Promise.resolve(this.leased.filter((entry) => channels.includes(entry.channel)));
   }
 
   recoverStalled(): Promise<number> {
@@ -90,11 +106,22 @@ class FakeQueue extends DeliveryQueue {
   published: QueuedDelivery[][] = [];
   readonly retries: { job: QueuedDelivery; step: number }[] = [];
   error: Error | null = null;
+  /** Depth per channel; the feeder reads it before every lease. */
+  readonly depths: Record<string, number> = {};
+  depthError: Error | null = null;
 
   publish(jobs: QueuedDelivery[]): Promise<void> {
     this.published.push(jobs);
 
     return this.error === null ? Promise.resolve() : Promise.reject(this.error);
+  }
+
+  backlog(channel: QueuedDelivery['channel']): Promise<number> {
+    if (this.depthError !== null) {
+      return Promise.reject(this.depthError);
+    }
+
+    return Promise.resolve(this.depths[channel] ?? 0);
   }
 
   publishRetry(job: QueuedDelivery, step: number): Promise<void> {
@@ -148,5 +175,51 @@ describe('DeliveryFeeder', () => {
 
     expect(store.order).toEqual(['recover', 'complete', 'lease']);
     expect(store.recovered).toBe(3);
+  });
+
+  it('stops feeding a channel at the high-water mark and resumes below the low-water mark', async () => {
+    const { feeder, queue, store } = build();
+    store.leased = [job('email-1', 'EMAIL'), job('sms-1', 'SMS')];
+
+    queue.depths.EMAIL = config.queueHighWater;
+    await feeder.tick();
+
+    expect(store.leaseChannels.at(-1)).toEqual(['SMS', 'PUSH']);
+    expect(queue.published.at(-1)?.map((entry) => entry.jobId)).toEqual(['sms-1']);
+
+    // Still over the low-water mark: the channel stays closed, even though it is under the high mark.
+    queue.depths.EMAIL = config.queueLowWater + 1;
+    await feeder.tick();
+
+    expect(store.leaseChannels.at(-1)).toEqual(['SMS', 'PUSH']);
+
+    // Drained below the low-water mark: the channel opens again.
+    queue.depths.EMAIL = config.queueLowWater - 1;
+    await feeder.tick();
+
+    expect(store.leaseChannels.at(-1)).toEqual(['EMAIL', 'SMS', 'PUSH']);
+  });
+
+  it('publishes nothing when every channel is over its high-water mark', async () => {
+    const { feeder, queue, store } = build();
+    store.leased = [job('a')];
+    queue.depths.EMAIL = config.queueHighWater;
+    queue.depths.SMS = config.queueHighWater;
+    queue.depths.PUSH = config.queueHighWater;
+
+    await expect(feeder.tick()).resolves.toBe(0);
+
+    expect(queue.published).toEqual([]);
+    expect(store.order).toEqual(['recover', 'complete']);
+  });
+
+  it('keeps feeding when a queue depth cannot be read', async () => {
+    const { feeder, queue, store } = build();
+    store.leased = [job('a')];
+    queue.depthError = new Error('queue missing');
+
+    await expect(feeder.tick()).resolves.toBe(1);
+
+    expect(queue.published.at(-1)?.map((entry) => entry.jobId)).toEqual(['a']);
   });
 });

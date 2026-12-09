@@ -26,6 +26,10 @@ const config: DeliveryConfig = {
   leaseMs: 60_000,
   processingTimeoutMs: 300_000,
   prefetch: 4,
+  queueMax: 20_000,
+  queueHighWater: 5_000,
+  queueLowWater: 1_000,
+  maxBacklogMinutes: 20_160,
   redisUrl: 'redis://unused',
   rateLimitPerMinute: 100,
   rateLimitWindowMs: 60_000,
@@ -72,7 +76,7 @@ describe('RabbitMQ delivery queues', () => {
   beforeAll(async () => {
     connection = await amqp.connect(config.rabbitUrl);
     channel = await connection.createChannel();
-    await assertDeliveryTopology(channel);
+    await assertDeliveryTopology(channel, config.queueMax);
     queue = new RabbitDeliveryQueue(config);
   });
 

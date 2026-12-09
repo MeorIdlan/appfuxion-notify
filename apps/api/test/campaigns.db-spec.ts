@@ -8,6 +8,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 
 import { CreateCampaign } from '../src/campaigns/application/create-campaign.js';
+import { deliveryConfig } from '../src/delivery/delivery.config.js';
 import { Campaign } from '../src/campaigns/domain/campaign.js';
 import { RecipientRow } from '../src/campaigns/domain/recipient-row.js';
 import { TenantId } from '../src/shared/domain/tenant-id.js';
@@ -221,6 +222,7 @@ describe('CreateCampaign against Postgres', () => {
       new PrismaQuotaStore(prisma),
       new RuleEngine<CampaignRuleContext>([new CreditCheckRule()]),
       new RuleEngine<NotificationRuleContext>([]),
+      deliveryConfig({}),
     );
 
     const source = (async function* generate() {
@@ -1076,6 +1078,7 @@ describe('transactional outbox', () => {
       new PrismaQuotaStore(prisma),
       new RuleEngine<CampaignRuleContext>([new CreditCheckRule()]),
       new RuleEngine<NotificationRuleContext>([]),
+      deliveryConfig({}),
     );
 
     const snapshot = await useCase.execute({

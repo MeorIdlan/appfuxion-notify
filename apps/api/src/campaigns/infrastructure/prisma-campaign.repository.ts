@@ -177,6 +177,16 @@ export class PrismaCampaignRepository extends CampaignRepository {
     await this.prisma.campaign.deleteMany({ where: { id: campaignId } });
   }
 
+  async countInFlight(tenantId: TenantId): Promise<number> {
+    // Served by (tenantId, status): three indexed counts, no table scan, one round trip.
+    return this.prisma.notificationJob.count({
+      where: {
+        tenantId: tenantId.value,
+        status: { in: ['PENDING', 'PROCESSING', 'DELAYED'] },
+      },
+    });
+  }
+
   async findPage(query: CampaignPageQuery): Promise<CampaignPageResult> {
     const where = {
       tenantId: query.tenantId.value,

@@ -40,6 +40,10 @@ class FakeRepository extends CampaignRepository {
     return Promise.resolve(null);
   }
 
+  countInFlight(): Promise<number> {
+    return Promise.resolve(0);
+  }
+
   requeueFailures(): Promise<null> {
     return Promise.resolve(null);
   }

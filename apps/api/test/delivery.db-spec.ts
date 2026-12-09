@@ -23,6 +23,10 @@ const config: DeliveryConfig = {
   leaseMs: 60_000,
   processingTimeoutMs: 300_000,
   prefetch: 1,
+  queueMax: 20_000,
+  queueHighWater: 5_000,
+  queueLowWater: 1_000,
+  maxBacklogMinutes: 20_160,
   redisUrl: 'redis://unused',
   rateLimitPerMinute: 100,
   rateLimitWindowMs: 60_000,
@@ -152,6 +156,21 @@ describe('PrismaDeliveryStore.leaseDueJobs', () => {
 
     expect(leased.map((job) => job.jobId)).toEqual([older.jobId]);
     expect(leased.map((job) => job.jobId)).not.toContain(newer.jobId);
+  });
+
+  it('leases only the channels the feeder is open for, so a paused channel cannot starve it', async () => {
+    // The EMAIL job is the oldest due row: without the channel filter it would occupy the batch
+    // forever while EMAIL is paused for back-pressure.
+    const paused = await seedJob({
+      channel: 'EMAIL',
+      scheduledAt: new Date(Date.now() - 120_000),
+    });
+    const open = await seedJob({ channel: 'SMS', scheduledAt: new Date(Date.now() - 1_000) });
+
+    const leased = await store.leaseDueJobs(10, new Date(), ['SMS']);
+
+    expect(leased.map((job) => job.jobId)).toEqual([open.jobId]);
+    expect(leased.map((job) => job.jobId)).not.toContain(paused.jobId);
   });
 
   it('carries the ingest correlation id from the lease to the claim', async () => {

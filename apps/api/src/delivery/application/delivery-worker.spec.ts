@@ -16,6 +16,7 @@ import {
   ProviderClient,
   ProviderError,
   RateLimiter,
+  RateLimiterError,
   type ClaimedDelivery,
   type DeliveryHandler,
   type ProviderRequest,
@@ -159,6 +160,10 @@ class FakeQueue extends DeliveryQueue {
     return Promise.resolve();
   }
 
+  backlog(): Promise<number> {
+    return Promise.resolve(0);
+  }
+
   publishRetry(job: QueuedDelivery, step: number): Promise<void> {
     this.retries.push({ job, step });
 
@@ -265,13 +270,18 @@ describe('DeliveryWorker', () => {
     expect(store.failures).toEqual([]);
   });
 
-  it('gives the message back without claiming it when the quota cannot be granted', async () => {
+  it('defers the job instead of spinning on the broker when the quota is spent', async () => {
     const { worker, store, provider, limiter } = build();
-    limiter.error = new Error('rate limiter unavailable: connect ECONNREFUSED');
+    limiter.error = new RateLimiterError('no EMAIL token within 30000 ms', 45_000);
 
-    await expect(worker.handle(queued)).rejects.toThrow('rate limiter unavailable');
+    await worker.handle(queued);
 
-    expect(store.claims).toBe(0);
+    expect(store.claims).toBe(1);
+    expect(store.deferred).toHaveLength(1);
+    expect(store.deferred[0]?.notification.currentStatus).toBe('DELAYED');
+    expect(store.deferred[0]?.notification.currentScheduledAt.getTime()).toBeGreaterThan(
+      Date.now() + 40_000,
+    );
     expect(provider.requests).toEqual([]);
     expect(store.failures).toEqual([]);
     expect(store.sent).toEqual([]);

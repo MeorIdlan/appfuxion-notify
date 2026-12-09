@@ -63,6 +63,10 @@ function deliveryConfigFor(providerBaseUrl: string): DeliveryConfig {
     leaseMs: 60_000,
     processingTimeoutMs: 300_000,
     prefetch: 4,
+    queueMax: 20_000,
+    queueHighWater: 5_000,
+    queueLowWater: 1_000,
+    maxBacklogMinutes: 20_160,
     redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
     rateLimitPerMinute: 100,
     rateLimitWindowMs: 60_000,
@@ -128,7 +132,7 @@ async function truncate(): Promise<void> {
 async function purgeBroker(): Promise<void> {
   // Idempotent, and it guarantees the queues exist before a purge asks for them: the
   // consumer declares them asynchronously, and purging an unknown queue closes the channel.
-  await assertDeliveryTopology(brokerChannel);
+  await assertDeliveryTopology(brokerChannel, config.queueMax);
 
   for (const channel of CHANNELS) {
     await brokerChannel.purgeQueue(deliveryQueueName(channel));
@@ -192,7 +196,7 @@ beforeAll(async () => {
 
   broker = await amqp.connect(config.rabbitUrl);
   brokerChannel = await broker.createChannel();
-  await assertDeliveryTopology(brokerChannel);
+  await assertDeliveryTopology(brokerChannel, config.queueMax);
 
   consuming = consumer.consume((job) => worker.handle(job));
 });

@@ -65,7 +65,7 @@ export class RabbitDeliveryConsumer extends DeliveryConsumer implements OnModule
     });
 
     const channel = await connection.createChannel();
-    await assertDeliveryTopology(channel);
+    await assertDeliveryTopology(channel, this.config.queueMax);
     await channel.prefetch(this.config.prefetch);
 
     try {

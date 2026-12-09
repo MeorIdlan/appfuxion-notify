@@ -6,7 +6,7 @@ import type { NotificationRuleContext } from '../../rules/domain/contexts.js';
 import { NOTIFICATION_RULE_ENGINE } from '../../rules/rules.module.js';
 import { RuleEngine, type RuleDecision } from '../../rules/domain/rule.js';
 import type { ChannelCircuitBreaker } from './circuit-breaker.js';
-import { ProviderError } from './ports.js';
+import { ProviderError, RateLimiterError } from './ports.js';
 import type {
   ClaimedDelivery,
   DeliveryConsumer,
@@ -55,10 +55,19 @@ export class DeliveryWorker {
       return;
     }
 
-    // Take a token before touching the row: a limiter that cannot grant one (Redis down, or
-    // a wait longer than the budget) must leave the job PENDING for a redelivery, not claim
-    // it and then have nothing to do with it.
-    await this.limiter.acquire(job.channel);
+    // Take a token before touching the row: a limiter that cannot grant one (Redis down, or a
+    // wait longer than the budget) must leave the job PENDING for a redelivery, not claim it and
+    // then have nothing to do with it.
+    try {
+      await this.limiter.acquire(job.channel);
+    } catch (error) {
+      if (error instanceof RateLimiterError) {
+        await this.deferWhileLimited(job, error);
+        return;
+      }
+
+      throw error;
+    }
 
     const claimed = await this.store.claim(job);
 
@@ -170,6 +179,37 @@ export class DeliveryWorker {
       correlationId: claimed.correlationId,
       retryAt: until.toISOString(),
       reason: 'circuit open',
+    });
+  }
+
+  /**
+   * The quota is spent (FR-33). The job goes back to the database with a scheduled time instead of
+   * being nacked: a nack makes the broker redeliver immediately, so the worker would spin through
+   * its prefetch while the only thing that matters - the next token - is still a minute away. The
+   * deferral costs nothing and the feeder brings the job back when it is due.
+   */
+  private async deferWhileLimited(job: QueuedDelivery, error: RateLimiterError): Promise<void> {
+    const claimed = await this.store.claim(job);
+
+    if (claimed === null) {
+      // Another worker owns it, or it was already delivered: nothing is owed, so ack it.
+      return;
+    }
+
+    const until = new Date(Date.now() + clampRetry(error.retryAfterMs));
+    claimed.notification.defer(until);
+    await this.store.recordDeferred(claimed);
+
+    logEvent(this.logger, 'delivery.deferred', {
+      tenantId: claimed.tenantId,
+      campaignId: claimed.campaignId,
+      notificationId: claimed.jobId,
+      retryCount: claimed.notification.currentRetryCount,
+      status: 'DELAYED',
+      channel: claimed.channel,
+      correlationId: claimed.correlationId,
+      retryAt: until.toISOString(),
+      reason: error.message,
     });
   }
 
@@ -299,4 +339,16 @@ function asProviderError(error: unknown, channel: string): ProviderError {
 
 function describe(error: unknown): string {
   return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
+/**
+ * A deferral has to be long enough not to spin and short enough to notice the bucket refilling: one
+ * second at the floor, fifteen minutes at the ceiling, whatever the limiter said in between.
+ */
+function clampRetry(retryAfterMs: number): number {
+  if (!Number.isFinite(retryAfterMs)) {
+    return 60_000;
+  }
+
+  return Math.min(Math.max(Math.ceil(retryAfterMs), 1_000), 15 * 60_000);
 }

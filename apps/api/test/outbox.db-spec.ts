@@ -28,6 +28,10 @@ function config(overrides: Partial<DeliveryConfig> = {}): DeliveryConfig {
     leaseMs: 60_000,
     processingTimeoutMs: 300_000,
     prefetch: 1,
+    queueMax: 20_000,
+    queueHighWater: 5_000,
+    queueLowWater: 1_000,
+    maxBacklogMinutes: 20_160,
     redisUrl: 'redis://unused',
     rateLimitPerMinute: 100,
     rateLimitWindowMs: 60_000,
@@ -93,7 +97,7 @@ beforeAll(async () => {
   const connectionConfig = config();
   broker = await amqp.connect(connectionConfig.rabbitUrl);
   brokerChannel = await broker.createChannel();
-  await assertDeliveryTopology(brokerChannel);
+  await assertDeliveryTopology(brokerChannel, config().queueMax);
 });
 
 beforeEach(async () => {

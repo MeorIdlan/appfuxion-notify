@@ -73,6 +73,7 @@ export class RedisRateLimiter extends RateLimiter implements OnModuleDestroy {
       if (Date.now() + waitMs > deadline) {
         throw new RateLimiterError(
           `no ${channel} token within ${this.config.rateLimitMaxWaitMs} ms`,
+          waitMs,
         );
       }
 
@@ -124,7 +125,10 @@ export class RedisRateLimiter extends RateLimiter implements OnModuleDestroy {
         reason: describe(error),
       });
 
-      throw new RateLimiterError(`rate limiter unavailable: ${describe(error)}`);
+      throw new RateLimiterError(
+        `rate limiter unavailable: ${describe(error)}`,
+        this.config.rateLimitWindowMs,
+      );
     }
   }
 

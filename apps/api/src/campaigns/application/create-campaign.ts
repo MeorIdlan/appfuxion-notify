@@ -15,7 +15,10 @@ import {
   remainingMessages,
   startOfMonth,
 } from '../../rules/application/quota.store.js';
+import { DELIVERY_CONFIG, type DeliveryConfig } from '../../delivery/delivery.config.js';
 import { CsvRecipientParser, CsvValidationError } from '../infrastructure/csv-recipient-parser.js';
+import { effectiveCapacityPerMinute } from './campaign-eta.js';
+import { CampaignBacklogExceeded } from './campaign-backlog-exceeded.js';
 import { CampaignQuotaExceeded } from './campaign-quota-exceeded.js';
 import { CampaignRepository } from './ports.js';
 
@@ -55,11 +58,15 @@ export class CreateCampaign {
     private readonly campaignRules: RuleEngine<CampaignRuleContext>,
     @Inject(NOTIFICATION_RULE_ENGINE)
     private readonly notificationRules: RuleEngine<NotificationRuleContext>,
+    @Inject(DELIVERY_CONFIG) private readonly config: DeliveryConfig,
   ) {}
 
   async execute(command: CreateCampaignCommand): Promise<CampaignSnapshot> {
     const startedAt = Date.now();
     const now = new Date();
+    // FR-33: refuse work the platform cannot drain before anything is written. The check is on the
+    // tenant's existing backlog, not on this file's size, which is unknown until it is parsed.
+    await this.assertBacklogRoom(command.tenantId);
     // FR-26 measures quiet hours in the recipient's zone; a row without one inherits the
     // tenant's, resolved once per upload rather than one lookup per row.
     const timezone = await this.tenants.findTimezone(command.tenantId);
@@ -146,6 +153,32 @@ export class CreateCampaign {
 
       throw error;
     }
+  }
+
+  /**
+   * The door (FR-33). Capacity is the same figure the finish estimate uses - the bucket rate times
+   * the provider accounts behind the channel - so "the platform will not promise to drain this" and
+   * "this campaign finishes at 14:00" can never disagree.
+   */
+  private async assertBacklogRoom(tenantId: TenantId): Promise<void> {
+    const perMinute = effectiveCapacityPerMinute(
+      this.config.rateLimitPerMinute,
+      this.config.accountsPerChannel,
+    );
+    const maxInFlight = Math.floor(perMinute * this.config.maxBacklogMinutes);
+    const inFlight = await this.campaigns.countInFlight(tenantId);
+
+    if (inFlight <= maxInFlight) {
+      return;
+    }
+
+    logEvent(this.logger, 'campaign.ingest.refused', {
+      tenantId: tenantId.value,
+      status: 'REFUSED',
+      reason: `backlog ${String(inFlight)} exceeds ${String(maxInFlight)}`,
+    });
+
+    throw new CampaignBacklogExceeded(inFlight, maxInFlight, perMinute);
   }
 
   private contextFor(campaign: Campaign, row: RecipientRow): NotificationRuleContext {

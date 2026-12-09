@@ -94,11 +94,19 @@ the ingest path streams.
 
 ### 4.2 The feeder's high-water mark
 
-Before publishing, the feeder reads each channel queue's depth (a passive declare on the channel it
-already holds). At or above `DELIVERY_QUEUE_HIGH_WATER` (5,000) it does not publish that channel;
-below `DELIVERY_QUEUE_LOW_WATER` (1,000) it resumes. The gap is hysteresis: a feeder that reacted to
-every message would oscillate at the line. Jobs that are not published are **released**, so the next
-pass finds them again; nothing is lost and nothing is silently dropped.
+Before leasing, the feeder reads each channel queue's depth (a passive declare on the connection it
+already holds). At or above `DELIVERY_QUEUE_HIGH_WATER` (5,000) that channel is closed to it; below
+`DELIVERY_QUEUE_LOW_WATER` (1,000) it reopens. The gap is hysteresis: a feeder that reacted to every
+message would oscillate at the line.
+
+The closed channel is then **left out of the lease query**, not leased and released. That detail
+matters more than it looks: the due rows ordered by `scheduledAt` are the oldest work, so a paused
+channel's backlog would sit at the head of every batch, be leased, be released, and starve the
+channels that can actually take work. Filtering at the source is what makes "paused" mean paused.
+
+If the depth cannot be read (a transient passive-declare failure), the feeder keeps feeding: the
+publish will fail loudly if the broker is really gone, and refusing all work over one bad read would
+turn a blip into an outage.
 
 ### 4.3 The broker's hard ceiling
 
@@ -121,9 +129,10 @@ creates anything. If draining that backlog at the configured capacity would take
 
 A worker that cannot obtain a token inside its budget used to throw, be nacked, and be redelivered
 immediately — a spin that consumed the broker and the CPU while the quota was the only thing that
-mattered. It now claims the job and defers it to the next refill (`DELAYED`, `scheduledAt` = the
-next window). The work goes back to the database, the broker drains to its low-water mark, and the
-feeder brings the job back when it is due. Nothing is lost, nothing spins.
+mattered. It now claims the job and defers it (`DELAYED`, `scheduledAt` = now + what the limiter said
+the next token would take, clamped between one second and fifteen minutes). The work goes back to the
+database, the broker drains to its low-water mark, and the feeder brings the job back when it is due.
+Nothing is lost, nothing spins, and the deferral costs one row update instead of a redelivery.
 
 ## 5. Capacity plan
 

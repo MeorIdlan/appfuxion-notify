@@ -79,8 +79,18 @@ export interface ProviderRequest {
  * send it (FR-15).
  */
 export abstract class DeliveryStore {
-  /** Leases due work to the caller; a leased job is not leased again while the lease runs. */
-  abstract leaseDueJobs(limit: number, now: Date): Promise<QueuedDelivery[]>;
+  /**
+   * Leases due work to the caller; a leased job is not leased again while the lease runs.
+   *
+   * `channels` is the set the feeder is open for (FR-33): a channel whose queue is over the
+   * high-water mark is not leased at all, because leasing it and releasing it again would let its
+   * backlog - the oldest rows in the table - starve the channels that can take work.
+   */
+  abstract leaseDueJobs(
+    limit: number,
+    now: Date,
+    channels?: readonly Channel[],
+  ): Promise<QueuedDelivery[]>;
 
   /**
    * Returns jobs stuck in PROCESSING (a worker that died mid-call) to PENDING. Without
@@ -126,6 +136,12 @@ export abstract class DeliveryQueue {
   abstract publish(jobs: QueuedDelivery[]): Promise<void>;
 
   /**
+   * How many messages the channel's queue currently holds (FR-33). The feeder reads it before each
+   * pass: a queue depth is the only honest signal that the producer has outrun the provider.
+   */
+  abstract backlog(channel: Channel): Promise<number>;
+
+  /**
    * Parks a job for `backoffFor(step)` on the channel's retry lane (FR-14). The delay queue
    * dead-letters it back to the channel queue when the TTL expires, so no poller is needed.
    */
@@ -149,7 +165,11 @@ export abstract class ProviderClient {
 
 /** A refusal by the shared rate limiter; nothing was sent and nothing was claimed. */
 export class RateLimiterError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** How long the limiter said the next token would take, so the caller can defer by it. */
+    readonly retryAfterMs: number,
+  ) {
     super(message);
     this.name = 'RateLimiterError';
   }

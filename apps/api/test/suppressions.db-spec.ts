@@ -8,10 +8,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
 import { CreateCampaign } from '../src/campaigns/application/create-campaign.js';
+import { deliveryConfig } from '../src/delivery/delivery.config.js';
 import { CsvRecipientParser } from '../src/campaigns/infrastructure/csv-recipient-parser.js';
 import { PrismaCampaignRepository } from '../src/campaigns/infrastructure/prisma-campaign.repository.js';
 import { PrismaService } from '../src/database/prisma.service.js';
-import { deliveryConfig } from '../src/delivery/delivery.config.js';
 import { PrismaDeliveryStore } from '../src/delivery/infrastructure/prisma-delivery.store.js';
 import type { CampaignRuleContext, NotificationRuleContext } from '../src/rules/domain/contexts.js';
 import { RuleEngine } from '../src/rules/domain/rule.js';
@@ -48,6 +48,7 @@ function ingest() {
     new PrismaQuotaStore(prisma),
     new RuleEngine<CampaignRuleContext>([new CreditCheckRule()]),
     new RuleEngine<NotificationRuleContext>([new SuppressionRule(suppressions)]),
+    deliveryConfig({}),
   );
 }
 

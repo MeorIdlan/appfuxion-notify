@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Channel } from '@appfuxion/shared';
+import { CHANNELS, type Channel } from '@appfuxion/shared';
 
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -52,8 +52,19 @@ export class PrismaDeliveryStore extends DeliveryStore {
           )})`;
   }
 
-  override async leaseDueJobs(limit: number, now: Date): Promise<QueuedDelivery[]> {
+  override async leaseDueJobs(
+    limit: number,
+    now: Date,
+    channels?: readonly Channel[],
+  ): Promise<QueuedDelivery[]> {
     const staleBefore = new Date(now.getTime() - this.config.leaseMs);
+
+    // Only the channels the feeder is open for: leasing a paused channel's work just to release it
+    // would let its backlog - the oldest due rows - sit at the head of every batch.
+    const channelFilter =
+      channels === undefined || channels.length === CHANNELS.length
+        ? Prisma.empty
+        : Prisma.sql`AND channel::text IN (${Prisma.join(channels)})`;
 
     const rows = await this.prisma.$queryRaw<LeasedRow[]>`
       UPDATE notification_jobs AS job
@@ -64,6 +75,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
           AND "scheduledAt" <= ${now}
           AND ("enqueuedAt" IS NULL OR "enqueuedAt" < ${staleBefore})
           ${this.shardFilter}
+          ${channelFilter}
         ORDER BY "scheduledAt", id
         LIMIT ${limit}::int
         FOR UPDATE SKIP LOCKED

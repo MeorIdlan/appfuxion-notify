@@ -1,5 +1,6 @@
 import { Injectable, Logger, Inject, type OnModuleDestroy } from '@nestjs/common';
 import amqp, { type ChannelModel, type ConfirmChannel } from 'amqplib';
+import type { Channel } from '@appfuxion/shared';
 
 import { logEvent } from '../../../observability/structured-log.js';
 import { DELIVERY_CONFIG, type DeliveryConfig } from '../../delivery.config.js';
@@ -7,6 +8,7 @@ import { DeliveryQueue, type QueuedDelivery } from '../../application/ports.js';
 import {
   DELIVERY_EXCHANGE,
   assertDeliveryTopology,
+  deliveryQueueName,
   deliveryRoutingKey,
   retryQueueName,
 } from './rabbit-topology.js';
@@ -24,6 +26,16 @@ export class RabbitDeliveryQueue extends DeliveryQueue implements OnModuleDestro
 
   constructor(@Inject(DELIVERY_CONFIG) private readonly config: DeliveryConfig) {
     super();
+  }
+
+  override async backlog(channel: Channel): Promise<number> {
+    const amqpChannel = await this.channel();
+
+    // A passive declare: it asserts nothing and answers with the queue's current depth. It throws
+    // if the queue is missing, which the caller treats as "unknown, carry on".
+    const queue = await amqpChannel.checkQueue(deliveryQueueName(channel));
+
+    return queue.messageCount;
   }
 
   override async publish(jobs: QueuedDelivery[]): Promise<void> {
@@ -120,7 +132,7 @@ export class RabbitDeliveryQueue extends DeliveryQueue implements OnModuleDestro
       this.channelPromise = null;
     });
 
-    await assertDeliveryTopology(channel);
+    await assertDeliveryTopology(channel, this.config.queueMax);
 
     return channel;
   }

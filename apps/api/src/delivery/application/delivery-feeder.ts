@@ -1,20 +1,27 @@
 import { Logger } from '@nestjs/common';
+import { CHANNELS, type Channel } from '@appfuxion/shared';
 
 import { logEvent } from '../../observability/structured-log.js';
 import type { DeliveryConfig } from '../delivery.config.js';
 import type { DeliveryQueue, DeliveryStore, QueuedDelivery } from './ports.js';
 
 /**
- * The feeder (FR-13, FR-21). It reads due jobs out of Postgres and hands batches to the
- * broker in waves, so broker memory is a function of the batch size, never of campaign
- * size. A job is leased before it is published: a second pass skips work already in
- * flight, and a lease older than the timeout is published again - at-least-once, with the
- * claim in the worker making a duplicate harmless.
+ * The feeder (FR-13, FR-21, FR-33). It reads due jobs out of Postgres and hands batches to the
+ * broker in waves, so broker memory is a function of the batch size, never of campaign size. A job
+ * is leased before it is published: a second pass skips work already in flight, and a lease older
+ * than the timeout is published again - at-least-once, with the claim in the worker making a
+ * duplicate harmless.
+ *
+ * The wave is also the first pressure valve: a channel whose queue is deep is not fed at all until
+ * it drains below the low-water mark, because a queue that keeps growing is the one honest signal
+ * that the producer has outrun the provider.
  */
 export class DeliveryFeeder {
   private readonly logger = new Logger(DeliveryFeeder.name);
   private stopped = false;
   private running: Promise<void> | null = null;
+  /** Channels paused for back-pressure; kept between passes so the threshold has hysteresis. */
+  private readonly paused = new Set<Channel>();
 
   constructor(
     private readonly store: DeliveryStore,
@@ -50,7 +57,13 @@ export class DeliveryFeeder {
       logEvent(this.logger, 'delivery.feed.completed', { count: completed, status: 'COMPLETED' });
     }
 
-    const jobs = await this.store.leaseDueJobs(this.config.feedBatchSize, now);
+    const open = await this.openChannels();
+
+    if (open.length === 0) {
+      return 0;
+    }
+
+    const jobs = await this.store.leaseDueJobs(this.config.feedBatchSize, now, open);
 
     if (jobs.length === 0) {
       return 0;
@@ -71,6 +84,56 @@ export class DeliveryFeeder {
     });
 
     return jobs.length;
+  }
+
+  /**
+   * The channels the feeder may publish to this pass. A channel that reaches the high-water mark is
+   * paused until it drains below the low-water mark: reacting to every message would make the
+   * feeder oscillate on the line, and a queue pinned at 5,000 is not a queue that recovered.
+   *
+   * A depth we cannot read is not a reason to stop feeding - publishing will fail loudly if the
+   * broker is really gone, and a passive declare can fail transiently while the queue is fine.
+   */
+  private async openChannels(): Promise<Channel[]> {
+    const open: Channel[] = [];
+
+    for (const channel of CHANNELS) {
+      let depth: number;
+
+      try {
+        depth = await this.queue.backlog(channel);
+      } catch (error) {
+        this.paused.delete(channel);
+        logEvent(this.logger, 'delivery.feed.depth_failed', {
+          channel,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        open.push(channel);
+        continue;
+      }
+
+      if (this.paused.has(channel)) {
+        if (depth >= this.config.queueLowWater) {
+          continue;
+        }
+
+        this.paused.delete(channel);
+        logEvent(this.logger, 'delivery.feed.resumed', { channel, depth, status: 'OPEN' });
+      } else if (depth >= this.config.queueHighWater) {
+        this.paused.add(channel);
+        logEvent(this.logger, 'delivery.feed.paused', {
+          channel,
+          depth,
+          status: 'CLOSED',
+          highWater: this.config.queueHighWater,
+        });
+        continue;
+      }
+
+      open.push(channel);
+    }
+
+    return open;
   }
 
   private async loop(): Promise<void> {

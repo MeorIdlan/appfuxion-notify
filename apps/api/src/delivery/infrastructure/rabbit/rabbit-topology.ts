@@ -4,14 +4,22 @@ import { CHANNELS, type Channel } from '@appfuxion/shared';
 import { MAX_DELIVERY_ATTEMPTS, backoffFor } from '../../domain/notification.js';
 
 /**
- * The broker topology (FR-13, FR-21). One direct exchange, one quorum queue per channel,
- * and a dead-letter exchange every queue falls back to. Quorum queues survive a broker
- * restart and support a delivery limit, which is what stops a poison message from being
- * requeued forever.
+ * The broker topology (FR-13, FR-21, FR-33). One direct exchange, one quorum queue per channel,
+ * and a dead-letter exchange every queue falls back to. Quorum queues survive a broker restart and
+ * support a delivery limit, which is what stops a poison message from being requeued forever.
  */
 export const DELIVERY_EXCHANGE = 'notify.delivery';
 export const DELIVERY_DEAD_LETTER_EXCHANGE = 'notify.dlx';
 export const DELIVERY_DEAD_LETTER_QUEUE = 'delivery.dlq';
+
+/**
+ * Delivery queues carry a topology version in their name. RabbitMQ refuses to redeclare an
+ * existing queue with different arguments, and this release gives the queues a maximum length, so
+ * the old names cannot be reused. The previous queues are drained by the workers still running the
+ * old release and then deleted by an operator (`docs/scaling.md` §4.3) - a runbook step, not a
+ * silent redeclare failure at 3 a.m.
+ */
+export const DELIVERY_QUEUE_VERSION = 'v2';
 
 /** Domain events leave the outbox through this topic exchange (FR-20). */
 export const EVENTS_EXCHANGE = 'notify.events';
@@ -24,7 +32,7 @@ export const DELIVERY_LIMIT = 5;
 export const MAX_RETRY_STEP = MAX_DELIVERY_ATTEMPTS - 1;
 
 export function deliveryQueueName(channel: Channel): string {
-  return `delivery.${channel.toLowerCase()}`;
+  return `delivery.${channel.toLowerCase()}.${DELIVERY_QUEUE_VERSION}`;
 }
 
 export function deliveryRoutingKey(channel: Channel): string {
@@ -41,8 +49,18 @@ export function retryQueueName(channel: Channel, step: number): string {
   return `delivery.${channel.toLowerCase()}.retry.${step}`;
 }
 
-/** Declared by both the publisher and the consumer: idempotent, and either may start first. */
-export async function assertDeliveryTopology(channel: AmqpChannel): Promise<void> {
+/**
+ * Declared by both the publisher and the consumer: idempotent, and either may start first.
+ *
+ * `maxLength` is the hard ceiling the feeder's high-water mark keeps out of reach in normal
+ * operation (FR-33). Overflow is `reject-publish-dlx`: the broker refuses a publish it cannot
+ * hold and dead-letters it, so a runaway producer is visible and bounded instead of eating memory
+ * until the broker dies. The feeder treats the refusal as back-pressure.
+ */
+export async function assertDeliveryTopology(
+  channel: AmqpChannel,
+  maxLength: number,
+): Promise<void> {
   await channel.assertExchange(DELIVERY_EXCHANGE, 'direct', { durable: true });
   await channel.assertExchange(DELIVERY_DEAD_LETTER_EXCHANGE, 'fanout', { durable: true });
   await channel.assertQueue(DELIVERY_DEAD_LETTER_QUEUE, { durable: true });
@@ -63,6 +81,8 @@ export async function assertDeliveryTopology(channel: AmqpChannel): Promise<void
         'x-queue-type': 'quorum',
         'x-dead-letter-exchange': DELIVERY_DEAD_LETTER_EXCHANGE,
         'x-delivery-limit': DELIVERY_LIMIT,
+        'x-max-length': maxLength,
+        'x-overflow': 'reject-publish-dlx',
       },
     });
     await channel.bindQueue(queue, DELIVERY_EXCHANGE, deliveryRoutingKey(deliveryChannel));

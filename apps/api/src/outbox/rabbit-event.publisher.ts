@@ -98,7 +98,7 @@ export class RabbitEventPublisher extends EventPublisher implements OnModuleDest
       this.channelPromise = null;
     });
 
-    await assertDeliveryTopology(channel);
+    await assertDeliveryTopology(channel, this.config.queueMax);
 
     return channel;
   }
