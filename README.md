@@ -72,18 +72,35 @@ cp .env.example .env      # optional: override ports and credentials
 docker compose up --build
 ```
 
-| Service  | URL                     | Notes                                                                                              |
-| -------- | ----------------------- | -------------------------------------------------------------------------------------------------- |
-| web      | <http://localhost:8080> | nginx serves the built dashboard and proxies the API                                               |
-| api      | <http://localhost:3000> | applies migrations, then serves; `/health/ready` gates the web container                           |
-| postgres | `localhost:5432`        | `notify/notify`, data in the `postgres-data` volume                                                |
-| redis    | internal only           | token buckets and dedup keys; delivery work goes through RabbitMQ (added with the delivery engine) |
+| Service  | URL                      | Notes                                                                                     |
+| -------- | ------------------------ | ----------------------------------------------------------------------------------------- |
+| web      | <http://localhost:8080>  | nginx serves the built dashboard and proxies the API                                      |
+| api      | <http://localhost:3000>  | applies migrations, then serves; runs the delivery worker; `/health/ready` gates the web  |
+| postgres | `localhost:5432`         | `notify/notify`, data in the `postgres-data` volume                                       |
+| rabbitmq | <http://localhost:15672> | delivery queue, `notify/notify`; management UI on 15672, AMQP on 5672, data in its volume |
+| redis    | internal only            | the shared provider token buckets and the dedup keys; no host port                        |
 
-Both images are multi-stage and run as non-root: `node` for the API and uid 101 for the
-unprivileged nginx image. The API container runs `prisma migrate deploy` before starting, retrying
-while Postgres comes up; set `RUN_MIGRATIONS=false` to skip that. Override host ports with `WEB_PORT`,
-`API_PORT` and `POSTGRES_PORT`, and the database credentials with `POSTGRES_USER` /
-`POSTGRES_PASSWORD` / `POSTGRES_DB`. On a Podman machine, `podman compose` replaces `docker compose`.
+Every service declares a healthcheck, and `depends_on` gates each start on the one it needs:
+`api` waits for postgres, redis and rabbitmq to report healthy, and `web` waits for `api`. Both
+images are multi-stage and run as non-root: `node` for the API and uid 101 for the unprivileged
+nginx image. The API container runs `prisma migrate deploy` before starting, retrying while Postgres
+comes up; set `RUN_MIGRATIONS=false` to skip that. The API container is also a delivery node
+(`DELIVERY_WORKER_ENABLED=true`), so a single `compose up` sends as well as serves.
+
+Override host ports with `WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `RABBITMQ_PORT` and
+`RABBITMQ_MANAGEMENT_PORT`, the database credentials with `POSTGRES_USER`, `POSTGRES_PASSWORD` and
+`POSTGRES_DB`, and the broker credentials with `RABBITMQ_USER` and `RABBITMQ_PASSWORD`. On a Podman
+machine, `podman compose` replaces `docker compose`.
+
+A rootless Podman machine seeds the RabbitMQ volume with a `.erlang.cookie` that the broker's own
+user cannot read, so the first `compose up` stops with `Error when reading
+/var/lib/rabbitmq/.erlang.cookie: eacces`. Give the volume to the image's `rabbitmq` user (uid 100)
+and start again; Docker does not need this step:
+
+```bash
+podman run --rm -v appfuxion-notify_rabbitmq-data:/x alpine chown -R 100:100 /x
+podman compose up -d --wait
+```
 
 Seed the compose database from the host once it is healthy:
 
