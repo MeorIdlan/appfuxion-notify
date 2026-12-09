@@ -338,7 +338,11 @@ is not this tenant's campaign is a `404`.
 
 ## Environment
 
-Copy `.env.example` to `.env` and adjust if needed. The API reads:
+Copy `.env.example` to `.env` and adjust if needed. It is the complete list: every variable the API
+reads by name and every variable `docker-compose.yml` interpolates is documented there, and
+`npm test` (`tools/config.test.mjs`) fails when a setting is added to one and not to the other.
+
+The API reads:
 
 | Variable       | Default                                             | Purpose                             |
 | -------------- | --------------------------------------------------- | ----------------------------------- |
@@ -354,6 +358,11 @@ The web dev server targets `http://localhost:3000`; set `API_URL` to point it el
 and returns `200 { status: "ready", database: "up" }` or `503 { status: "unavailable", database:
 "down" }`. `GET /channels` returns the supported delivery channels. Docker health checks and CI use
 these endpoints.
+
+Readiness covers the database only, on purpose: the API serves without a broker and the delivery
+worker is opt-in, so a RabbitMQ outage must not take the dashboard down with it. The smoke test
+checks the other half separately - that the worker in the API container is actually attached to the
+broker (see [Continuous integration](#continuous-integration)).
 
 ## Continuous integration
 
