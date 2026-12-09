@@ -30,6 +30,14 @@ export interface DeliveryConfig {
   rateLimitWindowMs: number;
   /** How long a worker may wait for a token before giving the message back. */
   rateLimitMaxWaitMs: number;
+  /** Consecutive retryable failures before a channel's circuit opens (FR-22). */
+  breakerThreshold: number;
+  /** How long the circuit stays open before one probe is allowed. */
+  breakerOpenMs: number;
+  /** Events published per outbox relay pass. */
+  outboxBatchSize: number;
+  /** Pause between relay passes that found nothing. */
+  outboxIntervalMs: number;
 }
 
 const DEFAULTS = {
@@ -46,6 +54,10 @@ const DEFAULTS = {
   rateLimitPerMinute: 100,
   rateLimitWindowMs: 60_000,
   rateLimitMaxWaitMs: 30_000,
+  breakerThreshold: 5,
+  breakerOpenMs: 30_000,
+  outboxBatchSize: 100,
+  outboxIntervalMs: 1_000,
 } as const;
 
 export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryConfig {
@@ -72,6 +84,10 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
       env.DELIVERY_RATE_LIMIT_MAX_WAIT_MS,
       DEFAULTS.rateLimitMaxWaitMs,
     ),
+    breakerThreshold: readInteger(env.DELIVERY_BREAKER_THRESHOLD, DEFAULTS.breakerThreshold),
+    breakerOpenMs: readInteger(env.DELIVERY_BREAKER_OPEN_MS, DEFAULTS.breakerOpenMs),
+    outboxBatchSize: readInteger(env.OUTBOX_BATCH_SIZE, DEFAULTS.outboxBatchSize),
+    outboxIntervalMs: readInteger(env.OUTBOX_INTERVAL_MS, DEFAULTS.outboxIntervalMs),
   };
 }
 

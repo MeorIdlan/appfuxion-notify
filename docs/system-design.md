@@ -248,16 +248,21 @@ single commit, and it is documented rather than hidden behind the phrase "exactl
 
 Providers fail 15–25% of the time by design, so "down" is the same machinery at a higher rate.
 
-1. Failures are counted per provider and channel over a rolling window.
-2. Past the threshold the **circuit opens** for 30 seconds: no calls leave, which stops us hammering a
-   provider that is already failing.
-3. Jobs caught by an open circuit are **requeued as `DELAYED`**, not failed. A campaign's `FAILED`
+1. **Providers fail 15–25% of the time by design**, so "down" is the same machinery at a higher rate.
+2. Failures are counted per provider and channel over a rolling window, **in each worker process** (the
+   way Resilience4j works). With N replicas the provider sees at most N × threshold attempts before
+   every breaker is open; a shared breaker would need Redis and buys little, because a process that has
+   stopped calling is already doing its part.
+3. Past the threshold the **circuit opens** for 30 seconds: no calls leave, which stops us hammering a
+   provider that is already failing. Only retryable outcomes (5xx, timeouts, 429) count — a 422 means
+   the provider is healthy and the message is not.
+4. Jobs caught by an open circuit are **deferred as `DELAYED`**, not failed. A campaign's `FAILED`
    count covers messages that exhausted their retries, not messages waiting behind an outage.
-4. After 30 seconds the circuit half-opens: a few calls probe the provider. Success closes it; failure
+5. After 30 seconds the circuit half-opens: one call probes the provider. Success closes it; failure
    reopens it for another interval.
-5. Each channel has its own adapter, pool and breaker (**bulkhead**), so an email outage does not stop
-   SMS or push.
-6. If the outage outlasts the retry budget, the job lands in the **dead-letter queue** with its
+6. Each channel has its own adapter, bucket and breaker (**bulkhead**), so an email outage does not
+   stop SMS or push.
+7. If the outage outlasts the retry budget, the job lands in the **dead-letter queue** with its
    attempts and the provider's response, ready to replay.
 
 ### 4.3 Retry storms
@@ -511,3 +516,6 @@ Stated here so they are not discovered later:
    fresh traffic by their own lane, but a platform-wide cap on retry volume (roughly 10% of traffic,
    §4.3) is not implemented. Under a wide provider outage the retry lane grows instead of being
    throttled.
+8. **One relay** — the outbox relay publishes a batch and marks it; two relays running at once would
+   publish duplicates. Events are idempotent for a consumer that deduplicates on `eventId`, and one
+   relay per database is the deployment assumption.

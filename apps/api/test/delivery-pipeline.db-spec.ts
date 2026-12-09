@@ -13,6 +13,7 @@ import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { DeliveryFeeder } from '../src/delivery/application/delivery-feeder.js';
 import { DeliveryWorker } from '../src/delivery/application/delivery-worker.js';
+import { ChannelCircuitBreaker } from '../src/delivery/application/circuit-breaker.js';
 import type { DeliveryConfig } from '../src/delivery/delivery.config.js';
 import { HttpProviderClient } from '../src/delivery/infrastructure/http-provider.client.js';
 import { PrismaDeliveryStore } from '../src/delivery/infrastructure/prisma-delivery.store.js';
@@ -62,6 +63,10 @@ function deliveryConfigFor(providerBaseUrl: string): DeliveryConfig {
     rateLimitPerMinute: 100,
     rateLimitWindowMs: 60_000,
     rateLimitMaxWaitMs: 30_000,
+    breakerThreshold: 5,
+    breakerOpenMs: 30_000,
+    outboxBatchSize: 100,
+    outboxIntervalMs: 1_000,
   };
 }
 
@@ -169,7 +174,14 @@ beforeAll(async () => {
   consumer = new RabbitDeliveryConsumer(config);
   feeder = new DeliveryFeeder(store, queue, config);
   limiter = new RedisRateLimiter(config);
-  worker = new DeliveryWorker(store, consumer, new HttpProviderClient(config), queue, limiter);
+  worker = new DeliveryWorker(
+    store,
+    consumer,
+    new HttpProviderClient(config),
+    queue,
+    limiter,
+    new ChannelCircuitBreaker({ failureThreshold: 5, openMs: 30_000 }),
+  );
 
   broker = await amqp.connect(config.rabbitUrl);
   brokerChannel = await broker.createChannel();

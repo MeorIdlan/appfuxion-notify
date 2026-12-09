@@ -46,7 +46,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
       SET "enqueuedAt" = ${now}, "updatedAt" = now()
       WHERE job.id IN (
         SELECT id FROM notification_jobs
-        WHERE status = 'PENDING'
+        WHERE status IN ('PENDING', 'DELAYED')
           AND "scheduledAt" <= ${now}
           AND ("enqueuedAt" IS NULL OR "enqueuedAt" < ${staleBefore})
         ORDER BY "scheduledAt", id
@@ -107,9 +107,13 @@ export class PrismaDeliveryStore extends DeliveryStore {
 
   override async claim(queued: QueuedDelivery): Promise<ClaimedDelivery | null> {
     return this.prisma.$transaction(async (tx) => {
-      // The whole guarantee: only a PENDING row can become PROCESSING, and only once.
+      // The whole guarantee: only a PENDING (or deferred) row can become PROCESSING, once.
       const claimed = await tx.notificationJob.updateMany({
-        where: { id: queued.jobId, tenantId: queued.tenantId, status: 'PENDING' },
+        where: {
+          id: queued.jobId,
+          tenantId: queued.tenantId,
+          status: { in: ['PENDING', 'DELAYED'] },
+        },
         data: { status: 'PROCESSING' },
       });
 
@@ -154,6 +158,20 @@ export class PrismaDeliveryStore extends DeliveryStore {
         template: job.campaign.template,
         correlationId: job.correlationId,
       };
+    });
+  }
+
+  override async recordDeferred(claimed: ClaimedDelivery): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.notificationJob.update({
+        where: { id: claimed.jobId },
+        data: {
+          status: 'DELAYED',
+          scheduledAt: claimed.notification.currentScheduledAt,
+        },
+      });
+
+      await appendEvents(tx, claimed.notification.pullEvents());
     });
   }
 

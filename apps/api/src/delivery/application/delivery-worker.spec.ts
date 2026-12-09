@@ -5,6 +5,7 @@ import type { Channel } from '@appfuxion/shared';
 
 import { Notification } from '../domain/notification.js';
 import { TenantId } from '../../shared/domain/tenant-id.js';
+import { ChannelCircuitBreaker } from './circuit-breaker.js';
 import { DeliveryWorker } from './delivery-worker.js';
 import {
   DeliveryConsumer,
@@ -61,12 +62,18 @@ class FakeStore extends DeliveryStore {
   claimed: ClaimedDelivery | null = claimedDelivery();
   sent: { claimed: ClaimedDelivery; result: ProviderResult }[] = [];
   failures: { claimed: ClaimedDelivery; error: ProviderError }[] = [];
+  deferred: ClaimedDelivery[] = [];
   failRecordSent: Error | null = null;
   claims = 0;
 
   claim(): Promise<ClaimedDelivery | null> {
     this.claims += 1;
     return Promise.resolve(this.claimed);
+  }
+
+  recordDeferred(claimed: ClaimedDelivery): Promise<void> {
+    this.deferred.push(claimed);
+    return Promise.resolve();
   }
 
   recordSent(claimed: ClaimedDelivery, result: ProviderResult): Promise<void> {
@@ -168,13 +175,15 @@ function build() {
   const provider = new FakeProvider();
   const queue = new FakeQueue();
   const limiter = new FakeLimiter();
+  const breaker = new ChannelCircuitBreaker({ failureThreshold: 3, openMs: 30_000 });
 
   return {
-    worker: new DeliveryWorker(store, new FakeConsumer(), provider, queue, limiter),
+    worker: new DeliveryWorker(store, new FakeConsumer(), provider, queue, limiter, breaker),
     store,
     provider,
     queue,
     limiter,
+    breaker,
   };
 }
 
@@ -303,6 +312,57 @@ describe('DeliveryWorker', () => {
 
     expect(store.failures[0]?.error.retryable).toBe(true);
     expect(store.claimed?.notification.currentStatus).toBe('PENDING');
+  });
+
+  it('parks a job as DELAYED while its channel circuit is open', async () => {
+    const { worker, store, provider, limiter, breaker } = build();
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      breaker.recordFailure('EMAIL', true);
+    }
+
+    await worker.handle(queued);
+
+    expect(provider.requests).toEqual([]);
+    expect(limiter.acquired).toEqual([]);
+    expect(store.claimed?.notification.currentStatus).toBe('DELAYED');
+    expect(store.deferred).toHaveLength(1);
+    expect(store.deferred[0]?.notification.currentScheduledAt.getTime()).toBeGreaterThan(
+      Date.now(),
+    );
+  });
+
+  it('opens the circuit after consecutive retryable failures and stops calling', async () => {
+    const { worker, store, provider, breaker } = build();
+    provider.error = new ProviderError('provider responded 503', true, 'email');
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      store.claimed = claimedDelivery(attempt);
+      await worker.handle(queued);
+    }
+
+    expect(breaker.isOpen('EMAIL')).toBe(true);
+
+    provider.error = null;
+    store.claimed = claimedDelivery(3);
+    const callsBefore = provider.requests.length;
+
+    await worker.handle(queued);
+
+    expect(provider.requests).toHaveLength(callsBefore);
+    expect(store.deferred).toHaveLength(1);
+  });
+
+  it('does not open the circuit for a refusal the provider answered normally', async () => {
+    const { worker, store, provider, breaker } = build();
+    provider.error = new ProviderError('unusable recipient', false, 'email');
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      store.claimed = claimedDelivery(attempt);
+      await worker.handle(queued);
+    }
+
+    expect(breaker.isOpen('EMAIL')).toBe(false);
   });
 
   it('propagates a persistence failure so the broker redelivers the message', async () => {

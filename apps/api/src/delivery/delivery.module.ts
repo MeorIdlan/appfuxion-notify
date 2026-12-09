@@ -14,11 +14,14 @@ import { PrismaDeliveryStore } from './infrastructure/prisma-delivery.store.js';
 import { RabbitDeliveryConsumer } from './infrastructure/rabbit/rabbit-delivery.consumer.js';
 import { RabbitDeliveryQueue } from './infrastructure/rabbit/rabbit-delivery.queue.js';
 import { RedisRateLimiter } from './infrastructure/redis/redis-rate-limiter.js';
+import { EventPublisher, OutboxStore } from '../outbox/outbox.ports.js';
+import { PrismaOutboxStore } from '../outbox/prisma-outbox.store.js';
+import { RabbitEventPublisher } from '../outbox/rabbit-event.publisher.js';
 
 /**
- * The delivery bounded context's wiring. Adapters are bound to ports, so the worker and
- * the feeder do not know they talk to RabbitMQ, Redis and Postgres, and a test can swap
- * any of them.
+ * The delivery bounded context's wiring. Adapters are bound to ports, so the worker, the
+ * feeder and the outbox relay do not know they talk to RabbitMQ, Redis and Postgres, and a
+ * test can swap any of them.
  */
 @Module({
   providers: [
@@ -28,6 +31,8 @@ import { RedisRateLimiter } from './infrastructure/redis/redis-rate-limiter.js';
     { provide: DeliveryConsumer, useClass: RabbitDeliveryConsumer },
     { provide: ProviderClient, useClass: HttpProviderClient },
     { provide: RateLimiter, useClass: RedisRateLimiter },
+    { provide: OutboxStore, useClass: PrismaOutboxStore },
+    { provide: EventPublisher, useClass: RabbitEventPublisher },
     DeliveryRuntime,
   ],
   exports: [DELIVERY_CONFIG, ProviderClient],

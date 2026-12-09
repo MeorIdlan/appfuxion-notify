@@ -23,6 +23,10 @@ function config(overrides: Partial<DeliveryConfig> = {}): DeliveryConfig {
     rateLimitPerMinute: 2,
     rateLimitWindowMs: 300,
     rateLimitMaxWaitMs: 3_000,
+    breakerThreshold: 5,
+    breakerOpenMs: 30_000,
+    outboxBatchSize: 100,
+    outboxIntervalMs: 1_000,
     ...overrides,
   };
 }

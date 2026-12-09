@@ -25,6 +25,10 @@ const config: DeliveryConfig = {
   rateLimitPerMinute: 100,
   rateLimitWindowMs: 60_000,
   rateLimitMaxWaitMs: 30_000,
+  breakerThreshold: 5,
+  breakerOpenMs: 30_000,
+  outboxBatchSize: 100,
+  outboxIntervalMs: 1_000,
 };
 
 const store = new PrismaDeliveryStore(prisma, config);

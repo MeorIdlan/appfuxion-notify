@@ -102,6 +102,12 @@ export abstract class DeliveryStore {
   abstract recordSent(claimed: ClaimedDelivery, result: ProviderResult): Promise<void>;
 
   abstract recordFailure(claimed: ClaimedDelivery, error: ProviderError): Promise<void>;
+
+  /**
+   * Persists the rule engine's or the breaker's deferral: the job is DELAYED until its
+   * scheduledAt, and the feeder picks it up when it is due (FR-22, FR-26).
+   */
+  abstract recordDeferred(claimed: ClaimedDelivery): Promise<void>;
 }
 
 /** The broker, as the feeder and the workers see it. */

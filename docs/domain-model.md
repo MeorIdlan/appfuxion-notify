@@ -90,9 +90,12 @@ If the transaction rolls back, the event goes with it — the failure mode the o
 ("committed but not published", "published but not committed"). Indexes: `(status, occurredAt)` for the
 relay's backlog and `(tenantId, occurredAt)` for tenant-scoped replay.
 
-Not built yet, on purpose: **the relay and the broker.** RabbitMQ arrives with the delivery engine. Until
-then the outbox is a write-only ledger and `status = PENDING` is the lag the relay will drain. A relay
-publishing into nothing would be worse than none.
+The relay (`apps/api/src/outbox/outbox-relay.ts`) drains what is PENDING in `occurredAt` order and
+publishes it to the `notify.events` topic exchange with publisher confirms. A row is marked PUBLISHED
+only after the confirm, so a broker outage raises `attempts` and leaves the event PENDING rather than
+losing it. The audit queue (`notify.events.audit`, bound to `#`) is the proof the events arrive, and
+where a real consumer binds later; duplicates are possible if two relays run, which is why every event
+carries an `eventId` a consumer can deduplicate on.
 
 ## What the delivery epic inherits
 

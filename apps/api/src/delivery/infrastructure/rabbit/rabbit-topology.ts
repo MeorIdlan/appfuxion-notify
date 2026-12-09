@@ -13,6 +13,10 @@ export const DELIVERY_EXCHANGE = 'notify.delivery';
 export const DELIVERY_DEAD_LETTER_EXCHANGE = 'notify.dlx';
 export const DELIVERY_DEAD_LETTER_QUEUE = 'delivery.dlq';
 
+/** Domain events leave the outbox through this topic exchange (FR-20). */
+export const EVENTS_EXCHANGE = 'notify.events';
+export const EVENTS_AUDIT_QUEUE = 'notify.events.audit';
+
 /** How many times a message may be redelivered before the broker dead-letters it. */
 export const DELIVERY_LIMIT = 5;
 
@@ -43,6 +47,12 @@ export async function assertDeliveryTopology(channel: AmqpChannel): Promise<void
   await channel.assertExchange(DELIVERY_DEAD_LETTER_EXCHANGE, 'fanout', { durable: true });
   await channel.assertQueue(DELIVERY_DEAD_LETTER_QUEUE, { durable: true });
   await channel.bindQueue(DELIVERY_DEAD_LETTER_QUEUE, DELIVERY_DEAD_LETTER_EXCHANGE, '');
+
+  // The outbox relay publishes here; the audit queue is the proof the events arrive and a
+  // place a real consumer (analytics, billing) binds its own queue to later.
+  await channel.assertExchange(EVENTS_EXCHANGE, 'topic', { durable: true });
+  await channel.assertQueue(EVENTS_AUDIT_QUEUE, { durable: true });
+  await channel.bindQueue(EVENTS_AUDIT_QUEUE, EVENTS_EXCHANGE, '#');
 
   for (const deliveryChannel of CHANNELS) {
     const queue = deliveryQueueName(deliveryChannel);
