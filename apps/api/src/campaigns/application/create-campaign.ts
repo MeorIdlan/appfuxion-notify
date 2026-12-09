@@ -54,7 +54,7 @@ export class CreateCampaign {
 
       for await (const batch of this.parser.readBatches(command.csv, campaign.channel)) {
         rows += batch.length;
-        const written = await this.campaigns.appendBatch(campaign, batch);
+        const written = await this.campaigns.appendBatch(campaign, batch, command.correlationId);
         campaign.recordAccepted(written.recipients);
       }
 

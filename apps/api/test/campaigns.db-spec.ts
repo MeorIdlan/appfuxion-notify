@@ -150,10 +150,14 @@ describe('CreateCampaign against Postgres', () => {
     const heapSamples: number[] = [];
 
     class InstrumentedRepository extends PrismaCampaignRepository {
-      override async appendBatch(campaign: Campaign, rows: RecipientRow[]) {
+      override async appendBatch(
+        campaign: Campaign,
+        rows: RecipientRow[],
+        correlationId?: string | null,
+      ) {
         producedAtFirstWrite ??= produced;
         heapSamples.push(process.memoryUsage().heapUsed);
-        return super.appendBatch(campaign, rows);
+        return super.appendBatch(campaign, rows, correlationId);
       }
     }
 
@@ -201,6 +205,14 @@ describe('CreateCampaign against Postgres', () => {
     expect(snapshot.totalRecipients).toBe(total);
     expect(await prisma.recipient.count({ where: { campaignId: snapshot.id } })).toBe(total);
     expect(await prisma.notificationJob.count({ where: { campaignId: snapshot.id } })).toBe(total);
+
+    // Every job carries the ingest's correlation id, so one id joins the upload to the
+    // worker and provider logs (FR-18).
+    const sample = await prisma.notificationJob.findFirstOrThrow({
+      where: { campaignId: snapshot.id },
+      select: { correlationId: true },
+    });
+    expect(sample.correlationId).toBe('bulk-test');
 
     // The whole file was never read before the first batch was written: proof the ingest
     // is streamed rather than buffered.

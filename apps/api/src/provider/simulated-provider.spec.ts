@@ -47,6 +47,7 @@ function request(overrides: Partial<ProviderSendRequest> = {}): ProviderSendRequ
     jobId: '33333333-3333-4333-8333-333333333333',
     attempt: 1,
     idempotencyKey: 'key-1',
+    correlationId: 'corr-1',
     recipient: { recipientId: 'r-42', email: 'someone@example.com', phone: '+60123456789' },
     subject: 'Winter sale',
     body: 'Hello r-42',

@@ -16,7 +16,11 @@ export interface BatchWriteResult {
  */
 export abstract class CampaignRepository {
   abstract create(campaign: Campaign): Promise<void>;
-  abstract appendBatch(campaign: Campaign, rows: RecipientRow[]): Promise<BatchWriteResult>;
+  abstract appendBatch(
+    campaign: Campaign,
+    rows: RecipientRow[],
+    correlationId?: string | null,
+  ): Promise<BatchWriteResult>;
   abstract finish(campaign: Campaign): Promise<void>;
   abstract discard(campaignId: string): Promise<void>;
   abstract findPage(query: CampaignPageQuery): Promise<CampaignPageResult>;

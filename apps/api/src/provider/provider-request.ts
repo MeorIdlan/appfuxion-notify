@@ -13,6 +13,7 @@ export interface ProviderSendRequest {
   jobId: string;
   attempt: number;
   idempotencyKey: string | null;
+  correlationId: string | null;
   recipient: ProviderRecipient;
   subject: string;
   body: string;
@@ -28,6 +29,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export function parseProviderSendRequest(
   body: unknown,
   idempotencyKey: string | undefined,
+  correlationId?: string,
 ): ProviderSendRequest {
   if (typeof body !== 'object' || body === null) {
     throw new BadRequestException('a JSON object is required');
@@ -41,6 +43,7 @@ export function parseProviderSendRequest(
     jobId: requireUuid(input.jobId, 'jobId'),
     attempt: typeof input.attempt === 'number' && input.attempt > 0 ? input.attempt : 1,
     idempotencyKey: idempotencyKey?.trim() || null,
+    correlationId: correlationId?.trim() || null,
     recipient: parseRecipient(input.recipient),
     subject: requireString(input.subject, 'subject'),
     body: requireString(input.body, 'body'),

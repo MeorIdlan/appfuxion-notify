@@ -51,7 +51,11 @@ export class PrismaCampaignRepository extends CampaignRepository {
     });
   }
 
-  async appendBatch(campaign: Campaign, rows: RecipientRow[]): Promise<BatchWriteResult> {
+  async appendBatch(
+    campaign: Campaign,
+    rows: RecipientRow[],
+    correlationId: string | null = null,
+  ): Promise<BatchWriteResult> {
     const tenantId = campaign.tenantId.value;
     const scheduledAt = campaign.scheduleTime ?? new Date();
 
@@ -85,6 +89,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
           status: 'PENDING',
           retryCount: 0,
           scheduledAt,
+          correlationId,
           idempotencyKey: campaign.idempotencyKeyFor(recipient.recipientId),
         })),
         skipDuplicates: true,

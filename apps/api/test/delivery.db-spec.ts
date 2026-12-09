@@ -46,6 +46,7 @@ async function seedJob(
     channel?: Channel;
     scheduledAt?: Date;
     status?: 'PENDING' | 'PROCESSING';
+    correlationId?: string;
   } = {},
 ): Promise<SeededJob> {
   const tenant = await prisma.tenant.create({
@@ -79,6 +80,7 @@ async function seedJob(
       channel: options.channel ?? 'EMAIL',
       status: options.status ?? 'PENDING',
       scheduledAt: options.scheduledAt ?? new Date(Date.now() - 1_000),
+      correlationId: options.correlationId ?? null,
       idempotencyKey: `key-${randomUUID()}`,
     },
   });
@@ -142,6 +144,20 @@ describe('PrismaDeliveryStore.leaseDueJobs', () => {
 
     expect(leased.map((job) => job.jobId)).toEqual([older.jobId]);
     expect(leased.map((job) => job.jobId)).not.toContain(newer.jobId);
+  });
+
+  it('carries the ingest correlation id from the lease to the claim', async () => {
+    await seedJob({ correlationId: 'corr-upload-42' });
+
+    const [queued] = await store.leaseDueJobs(10, new Date());
+    expect(queued?.correlationId).toBe('corr-upload-42');
+
+    if (queued === undefined) {
+      throw new Error('the seeded job should have been leaseable');
+    }
+
+    const claimed = await store.claim(queued);
+    expect(claimed?.correlationId).toBe('corr-upload-42');
   });
 
   it('hands a lease back when a publish fails', async () => {

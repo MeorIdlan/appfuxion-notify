@@ -32,8 +32,9 @@ export class ProviderController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
     @Headers('idempotency-key') idempotencyKey?: string,
+    @Headers('x-correlation-id') correlationId?: string,
   ): Promise<{ messageId: string; provider: string; status: 'ACCEPTED'; duplicate: boolean }> {
-    const request = parseProviderSendRequest(body, idempotencyKey);
+    const request = parseProviderSendRequest(body, idempotencyKey, correlationId);
 
     try {
       const acceptance = await this.provider.send(resolveChannel(channel), request);

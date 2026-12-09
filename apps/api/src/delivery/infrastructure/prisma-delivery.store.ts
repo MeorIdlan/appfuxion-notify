@@ -21,6 +21,7 @@ interface LeasedRow {
   campaignId: string;
   channel: Channel;
   retryCount: number;
+  correlationId: string | null;
 }
 
 /**
@@ -52,7 +53,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
         LIMIT ${limit}::int
         FOR UPDATE SKIP LOCKED
       )
-      RETURNING job.id, job."tenantId", job."campaignId", job.channel, job."retryCount"
+      RETURNING job.id, job."tenantId", job."campaignId", job.channel, job."retryCount", job."correlationId"
     `;
 
     return rows.map((row) => ({
@@ -61,7 +62,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
       campaignId: row.campaignId,
       channel: row.channel,
       retryCount: row.retryCount,
-      correlationId: null,
+      correlationId: row.correlationId,
     }));
   }
 
@@ -151,7 +152,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
         },
         campaignName: job.campaign.name,
         template: job.campaign.template,
-        correlationId: null,
+        correlationId: job.correlationId,
       };
     });
   }
