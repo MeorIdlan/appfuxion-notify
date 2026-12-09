@@ -341,8 +341,8 @@ The built schema (`apps/api/prisma/schema.prisma`) is the minimum the requiremen
 | --- | --- | --- |
 | `tenants` | Company, timezone, monthly message limit, remaining credits | by `id` / `slug` |
 | `campaigns` | Channel, template, schedule, status, recipient/sent/failed counters | `(tenant_id, status)`, `(tenant_id, created_at)` |
-| `recipients` | The uploaded row: recipient id, email, phone, timezone | unique `(campaign_id, recipient_id)` |
-| `notification_jobs` | The delivery unit: status, retries, schedule, idempotency key, feed shard | `(tenant_id, status)`, `(campaign_id, status)`, `(shard, status, scheduled_at)` for due work |
+| `recipients` | The uploaded row: recipient id, email, phone, timezone | unique `(campaign_id, recipient_id)`, `(campaign_id, tenant_id)` |
+| `notification_jobs` | The delivery unit: status, retries, schedule, idempotency key, feed shard | `(tenant_id, status)`, `(campaign_id, status)`, `(shard, status, scheduled_at)` for due work, `(recipient_id)` for the cascade |
 | `delivery_attempts` | Every provider call: attempt, provider, outcome, response | unique `(job_id, attempt)` |
 
 Three choices in that model are load-bearing:

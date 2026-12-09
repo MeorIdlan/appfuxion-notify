@@ -89,9 +89,14 @@ Ranked from these runs, which is the order the system is designed to fail in:
 
 Two costs outside the measured path are worth recording because they are real at 2M:
 
-- **Deleting a 200,000-row campaign took over 13 minutes** on this host. The cascade from
-  `campaigns` scans `recipients` by `campaignId`, and the only index on that table leads with
-  `tenantId`. Retention at 2M has to be planned, not discovered.
+- **Deleting a 200,000-row campaign took over 13 minutes** on this host. The cause was not the
+  recipient scan: the FK from `notification_jobs` to `recipients` cascades, and Postgres runs
+  `DELETE FROM notification_jobs WHERE "recipientId" = …` for every deleted recipient — on a column
+  that had no index, so every lookup scanned the whole job table. The delete was quadratic in the
+  campaign's size. **Fixed since:** `notification_jobs(recipientId)` is indexed (a 500-recipient
+  campaign at 10k rows went from 209 ms to 16.9 ms, with the plan changing from a sequential scan to
+  an index scan) and `recipients` is indexed `(campaignId, tenantId)` so ingest and the cascade share
+  one index.
 - **The ingest rate is the same order as the delete rate**, so a retention job must be scheduled
   against delivery, not run during one.
 

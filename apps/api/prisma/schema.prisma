@@ -104,7 +104,9 @@ model Recipient {
   jobs     NotificationJob[]
 
   @@unique([campaignId, recipientId])
-  @@index([tenantId, campaignId])
+  /// The recipient's scope: ingest looks recipients up by campaign, and the campaign cascade deletes
+  /// them by campaign. (tenantId first would leave campaign-only lookups without an index.)
+  @@index([campaignId, tenantId])
   @@map("recipients")
 }
 
@@ -156,6 +158,9 @@ model NotificationJob {
   @@index([tenantId, status])
   @@index([campaignId, status])
   @@index([shard, status, scheduledAt])
+  /// The referencing side of the recipient FK. Without it, every cascaded recipient delete scans the
+  /// whole job table, which is what made deleting a large campaign take minutes.
+  @@index([recipientId])
   @@map("notification_jobs")
 }
 
