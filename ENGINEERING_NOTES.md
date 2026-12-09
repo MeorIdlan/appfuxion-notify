@@ -127,7 +127,7 @@ The path of a two-million-recipient campaign is the demonstration (FR-31):
 Fairness at scale is **campaign-level, not tenant-level**. A campaign's jobs all share one
 **campaign-affine shard** (`md5(campaignId)` over 16 fixed shards), so when the feed is split across
 several feeder processes, one campaign occupies a disjoint slice of the feed and the other shards keep
-serving other campaigns. Two things this build does *not* do, and says so plainly: the token bucket is
+serving other campaigns. Two things this build does _not_ do, and says so plainly: the token bucket is
 **per channel** (the provider's quota, FR-16), not per tenant, and the default single feeder leases one
 global due-time order, so a two-million-recipient campaign can still sit at the head of the feed and
 delay other tenants. Per-tenant fairness is a known limitation (§4), not a shipped feature.
