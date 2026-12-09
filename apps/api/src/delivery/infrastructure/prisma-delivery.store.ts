@@ -226,6 +226,13 @@ async function settleCampaign(
   tx: Prisma.TransactionClient,
   claimed: ClaimedDelivery,
 ): Promise<void> {
+  // Work started on this campaign whatever the outcome was: a message that will be retried
+  // still means the campaign is running, not still waiting for its schedule.
+  await tx.campaign.updateMany({
+    where: { id: claimed.campaignId, status: 'SCHEDULED' },
+    data: { status: 'RUNNING' },
+  });
+
   const outcome = claimed.notification.currentStatus;
 
   if (outcome !== 'SENT' && outcome !== 'FAILED') {
@@ -235,10 +242,5 @@ async function settleCampaign(
   await tx.campaign.update({
     where: { id: claimed.campaignId },
     data: outcome === 'SENT' ? { sentCount: { increment: 1 } } : { failedCount: { increment: 1 } },
-  });
-
-  await tx.campaign.updateMany({
-    where: { id: claimed.campaignId, status: 'SCHEDULED' },
-    data: { status: 'RUNNING' },
   });
 }

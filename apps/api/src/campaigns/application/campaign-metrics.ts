@@ -30,6 +30,8 @@ export interface CampaignMeasurement {
   campaign: CampaignSnapshot;
   statusCounts: Partial<Record<NotificationStatus, number>>;
   throughputPerMinute: number;
+  /** Jobs waiting on a scheduled retry: PENDING with a retry already attempted. */
+  retryQueueSize: number;
   failures: FailureReasonCount[];
 }
 
@@ -50,7 +52,7 @@ export function summariseMetrics(
   return {
     deliveryRate: totalRecipients === 0 ? 0 : round(statusCounts.SENT / totalRecipients),
     throughputPerMinute: measurement.throughputPerMinute,
-    retryQueueSize: statusCounts.FAILED,
+    retryQueueSize: measurement.retryQueueSize,
     statusCounts,
     errorBreakdown: [...measurement.failures]
       .sort((left, right) => right.count - left.count)

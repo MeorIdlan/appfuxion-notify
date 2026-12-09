@@ -8,8 +8,10 @@ import { RabbitDeliveryConsumer } from '../src/delivery/infrastructure/rabbit/ra
 import { RabbitDeliveryQueue } from '../src/delivery/infrastructure/rabbit/rabbit-delivery.queue.js';
 import {
   DELIVERY_DEAD_LETTER_QUEUE,
+  MAX_RETRY_STEP,
   assertDeliveryTopology,
   deliveryQueueName,
+  retryQueueName,
 } from '../src/delivery/infrastructure/rabbit/rabbit-topology.js';
 
 const config: DeliveryConfig = {
@@ -67,6 +69,10 @@ describe('RabbitMQ delivery queues', () => {
   beforeEach(async () => {
     for (const deliveryChannel of CHANNELS) {
       await channel.purgeQueue(deliveryQueueName(deliveryChannel));
+
+      for (let step = 1; step <= MAX_RETRY_STEP; step += 1) {
+        await channel.purgeQueue(retryQueueName(deliveryChannel, step));
+      }
     }
 
     await channel.purgeQueue(DELIVERY_DEAD_LETTER_QUEUE);
@@ -116,6 +122,35 @@ describe('RabbitMQ delivery queues', () => {
 
     expect(JSON.parse(deadLettered.content.toString())).toMatchObject({ jobId: 'job-sms' });
     channel.ack(deadLettered);
+  });
+
+  it('parks a retry on its delay queue and routes it back when the TTL expires', async () => {
+    await queue.publishRetry(job('job-retry', 'EMAIL'), 2);
+
+    // The message waits on step 2's delay queue, not on the channel queue.
+    const parked = await waitFor(async () => {
+      const message = await channel.get(retryQueueName('EMAIL', 2));
+
+      return message === false ? null : message;
+    });
+
+    expect(JSON.parse(parked.content.toString())).toMatchObject({
+      jobId: 'job-retry',
+      retryCount: 0,
+    });
+    expect(await channel.get(deliveryQueueName('EMAIL'))).toBe(false);
+
+    // Refusing it dead-letters it back to the channel queue (the TTL would do this by itself).
+    channel.nack(parked, false, false);
+
+    const returned = await waitFor(async () => {
+      const message = await channel.get(deliveryQueueName('EMAIL'));
+
+      return message === false ? null : message;
+    });
+
+    expect(JSON.parse(returned.content.toString())).toMatchObject({ jobId: 'job-retry' });
+    channel.ack(returned);
   });
 
   it('delivers a published job to a consumer exactly once and acks it', async () => {

@@ -105,6 +105,13 @@ export abstract class DeliveryStore {
 /** The broker, as the feeder and the workers see it. */
 export abstract class DeliveryQueue {
   abstract publish(jobs: QueuedDelivery[]): Promise<void>;
+
+  /**
+   * Parks a job for `backoffFor(step)` on the channel's retry lane (FR-14). The delay queue
+   * dead-letters it back to the channel queue when the TTL expires, so no poller is needed.
+   */
+  abstract publishRetry(job: QueuedDelivery, step: number): Promise<void>;
+
   abstract close(): Promise<void>;
 }
 

@@ -264,18 +264,24 @@ With a 20% failure rate every message costs 1.25 attempts; that multiplication i
 storm is *correlated* retries — every failed job retrying after exactly the same delay, at the same
 boundary, forever.
 
-- **Exponential backoff with full jitter:** 2 seconds base, doubling, capped at 5 minutes, five
-  attempts. Jitter spreads retries across the window instead of synchronising them.
-- **A retry budget:** retries may not exceed roughly 10% of total traffic. Past the budget, retries are
-  throttled and the work is deferred, not dropped.
-- **A separate retry lane:** `delivery.<channel>.retry` sits behind TTL delay queues that dead-letter
-  back to the channel queue when the backoff expires — one delay queue per backoff step, because a
-  shared queue with mixed TTLs lets a 5-minute message block the 2-second ones behind it. Healthy
-  fresh traffic stays ahead of the retry backlog, so a bad provider degrades one lane rather than the
-  platform. Priority queues are deliberately not used: quorum queues ignore message priority, and one
-  lane per class is easier to alert on than weighted messages.
+- **Exponential backoff:** 30 seconds base, doubling per attempt (30 s, 1 min, 2 min, 4 min, 8 min),
+  capped at 30 minutes, five attempts in total. The schedule is persisted on the job
+  (`scheduled_at`), so a restart resumes it instead of restarting it.
+- **A separate retry lane:** `delivery.<channel>.retry.<step>` is one delay queue per backoff step,
+  a classic queue with a per-queue TTL that dead-letters back to the channel queue when it expires.
+  One queue per step matters: a shared queue with mixed TTLs lets a five-minute retry block the
+  thirty-second ones behind it. Healthy fresh traffic stays ahead of the retry backlog, so a bad
+  provider degrades one lane rather than the platform. Priority queues are deliberately not used:
+  quorum queues ignore message priority, and one lane per class is easier to alert on.
+- **The database is the fallback.** The retry is also a `PENDING` row with its `scheduled_at`, so if
+  the delay message is lost (broker restart, publish failure) the feeder publishes it when it is due.
+  A duplicate from both paths is harmless: the claim is conditional.
 - **A retry only happens for retryable outcomes.** A 4xx that means "this recipient is invalid" is a
   `FAILED`, not a retry; only 5xx, timeouts and 429 are retried.
+- **Jitter is a queue setting, not a schedule change.** The delay queues carry uniform TTLs so the
+  persisted schedule stays exact and testable; retries spread naturally because failures do not
+  arrive in lock-step. A global retry budget (retries capped at ~10% of traffic) is a production
+  addition — it is listed in §9 rather than claimed here.
 
 ### 4.4 Partial outages
 
@@ -498,3 +504,7 @@ Stated here so they are not discovered later:
 6. **The broker is a single logical cluster** — one RabbitMQ cluster in one region; quorum queues
    survive a node, not the loss of the cluster. Making the broker multi-region is a bigger decision
    than this build needs.
+7. **No global retry budget** — retries are bounded per message (five attempts) and separated from
+   fresh traffic by their own lane, but a platform-wide cap on retry volume (roughly 10% of traffic,
+   §4.3) is not implemented. Under a wide provider outage the retry lane grows instead of being
+   throttled.

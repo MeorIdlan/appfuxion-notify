@@ -429,4 +429,23 @@ describe('campaign progress', () => {
     expect(campaign.status).toBe('RUNNING');
     await expect(store.completeFinishedCampaigns()).resolves.toBe(0);
   });
+
+  it('schedules a retry without counting a failure or closing the campaign', async () => {
+    const seeded = await seedCampaign(1);
+    const claimed = await claimJob(seeded, seeded.jobIds[0] as string);
+
+    claimed.notification.markFailed('provider responded 503');
+    const retryAt = claimed.notification.planRetry(new Date());
+    await store.recordFailure(claimed, new ProviderError('provider responded 503', true, 'email'));
+    await sweep();
+
+    const job = await prisma.notificationJob.findUniqueOrThrow({
+      where: { id: seeded.jobIds[0] },
+    });
+    expect(job).toMatchObject({ status: 'PENDING', retryCount: 1 });
+    expect(job.scheduledAt.getTime()).toBe(retryAt.getTime());
+
+    const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: seeded.campaignId } });
+    expect(campaign).toMatchObject({ status: 'RUNNING', sentCount: 0, failedCount: 0 });
+  });
 });

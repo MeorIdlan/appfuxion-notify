@@ -70,12 +70,18 @@ class FakeStore extends DeliveryStore {
 
 class FakeQueue extends DeliveryQueue {
   published: QueuedDelivery[][] = [];
+  readonly retries: { job: QueuedDelivery; step: number }[] = [];
   error: Error | null = null;
 
   publish(jobs: QueuedDelivery[]): Promise<void> {
     this.published.push(jobs);
 
     return this.error === null ? Promise.resolve() : Promise.reject(this.error);
+  }
+
+  publishRetry(job: QueuedDelivery, step: number): Promise<void> {
+    this.retries.push({ job, step });
+    return Promise.resolve();
   }
 
   close(): Promise<void> {

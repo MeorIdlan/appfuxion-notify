@@ -54,6 +54,7 @@ const measurement: CampaignMeasurement = {
   campaign: campaign.toSnapshot(),
   statusCounts: { SENT: 3, FAILED: 1 },
   throughputPerMinute: 12,
+  retryQueueSize: 2,
   failures: [{ reason: 'provider_timeout', count: 1 }],
 };
 
@@ -68,7 +69,7 @@ describe('GetCampaign', () => {
     expect(result?.metrics).toMatchObject({
       deliveryRate: 0.75,
       throughputPerMinute: 12,
-      retryQueueSize: 1,
+      retryQueueSize: 2,
       errorBreakdown: [{ reason: 'provider_timeout', count: 1 }],
     });
   });

@@ -7,6 +7,7 @@ describe('summariseMetrics', () => {
     const metrics = summariseMetrics(10, {
       statusCounts: { SENT: 4 },
       throughputPerMinute: 3,
+      retryQueueSize: 0,
       failures: [],
     });
 
@@ -25,6 +26,7 @@ describe('summariseMetrics', () => {
     const metrics = summariseMetrics(3, {
       statusCounts: { SENT: 2, FAILED: 1 },
       throughputPerMinute: 0,
+      retryQueueSize: 0,
       failures: [],
     });
 
@@ -35,6 +37,7 @@ describe('summariseMetrics', () => {
     const metrics = summariseMetrics(0, {
       statusCounts: {},
       throughputPerMinute: 0,
+      retryQueueSize: 0,
       failures: [],
     });
 
@@ -42,14 +45,15 @@ describe('summariseMetrics', () => {
     expect(metrics.retryQueueSize).toBe(0);
   });
 
-  it('sizes the retry queue from the failed jobs', () => {
+  it('reports the retry queue the store measured, not the failed count', () => {
     const metrics = summariseMetrics(10, {
       statusCounts: { SENT: 5, FAILED: 3, SKIPPED: 2 },
       throughputPerMinute: 30,
+      retryQueueSize: 4,
       failures: [],
     });
 
-    expect(metrics.retryQueueSize).toBe(3);
+    expect(metrics.retryQueueSize).toBe(4);
     expect(metrics.throughputPerMinute).toBe(30);
   });
 
@@ -57,6 +61,7 @@ describe('summariseMetrics', () => {
     const metrics = summariseMetrics(20, {
       statusCounts: { FAILED: 20 },
       throughputPerMinute: 0,
+      retryQueueSize: 0,
       failures: [
         { reason: 'rate_limited', count: 2 },
         { reason: 'provider_timeout', count: 9 },

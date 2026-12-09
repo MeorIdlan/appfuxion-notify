@@ -5,6 +5,7 @@ import { ProviderError } from './ports.js';
 import type {
   ClaimedDelivery,
   DeliveryConsumer,
+  DeliveryQueue,
   DeliveryStore,
   ProviderClient,
   ProviderRequest,
@@ -25,6 +26,7 @@ export class DeliveryWorker {
     private readonly store: DeliveryStore,
     private readonly consumer: DeliveryConsumer,
     private readonly provider: ProviderClient,
+    private readonly queue: DeliveryQueue,
   ) {}
 
   start(): void {
@@ -58,23 +60,34 @@ export class DeliveryWorker {
     } catch (error) {
       const failure = asProviderError(error, claimed.channel);
 
-      // The aggregate counts the attempt and decides whether a retry is still allowed;
-      // the store persists that decision (S4 schedules the next one).
+      // The aggregate counts the attempt and decides whether another one is allowed. A
+      // retryable refusal with budget left goes back to PENDING on a schedule; everything
+      // else is the end of the road for this message.
       claimed.notification.markFailed(failure.message);
+
+      const willRetry = failure.retryable && claimed.notification.canRetry();
+      const retryAt = willRetry ? claimed.notification.planRetry(new Date()) : null;
+
       await this.store.recordFailure(claimed, failure);
 
-      logEvent(this.logger, 'delivery.failed', {
+      logEvent(this.logger, willRetry ? 'delivery.retry.scheduled' : 'delivery.failed', {
         tenantId: claimed.tenantId,
         campaignId: claimed.campaignId,
         notificationId: claimed.jobId,
         retryCount: claimed.notification.currentRetryCount,
-        status: 'FAILED',
+        status: claimed.notification.currentStatus,
         channel: claimed.channel,
         attempt: claimed.attempt,
         correlationId: claimed.correlationId,
         reason: failure.message,
         retryable: failure.retryable,
+        ...(retryAt === null ? {} : { retryAt: retryAt.toISOString() }),
       });
+
+      if (retryAt !== null) {
+        await this.parkRetry(claimed, claimed.notification.currentRetryCount);
+      }
+
       return;
     }
 
@@ -94,6 +107,35 @@ export class DeliveryWorker {
       attempt: claimed.attempt,
       correlationId: claimed.correlationId,
     });
+  }
+
+  /**
+   * Parks the job on the retry lane for its backoff step. A failed publish is not fatal:
+   * the row is already PENDING with its scheduledAt, so the feeder publishes it when due.
+   */
+  private async parkRetry(claimed: ClaimedDelivery, step: number): Promise<void> {
+    try {
+      await this.queue.publishRetry(
+        {
+          jobId: claimed.jobId,
+          tenantId: claimed.tenantId,
+          campaignId: claimed.campaignId,
+          channel: claimed.channel,
+          retryCount: step,
+          correlationId: claimed.correlationId,
+        },
+        step,
+      );
+    } catch (error) {
+      logEvent(this.logger, 'delivery.retry.publish_failed', {
+        tenantId: claimed.tenantId,
+        campaignId: claimed.campaignId,
+        notificationId: claimed.jobId,
+        retryCount: step,
+        status: 'PENDING',
+        reason: describe(error),
+      });
+    }
   }
 
   private requestFor(claimed: ClaimedDelivery): ProviderRequest {

@@ -7,6 +7,7 @@ import { TenantId } from '../../shared/domain/tenant-id.js';
 import { DeliveryWorker } from './delivery-worker.js';
 import {
   DeliveryConsumer,
+  DeliveryQueue,
   DeliveryStore,
   ProviderClient,
   ProviderError,
@@ -26,7 +27,7 @@ const queued: QueuedDelivery = {
   correlationId: null,
 };
 
-function claimedDelivery(): ClaimedDelivery {
+function claimedDelivery(retryCount = 0): ClaimedDelivery {
   return {
     notification: Notification.rehydrate(
       {
@@ -36,7 +37,7 @@ function claimedDelivery(): ClaimedDelivery {
         recipientId: 'recipient-1',
         channel: 'EMAIL',
         status: 'PROCESSING',
-        retryCount: 0,
+        retryCount,
         scheduledAt: new Date('2026-12-09T00:00:00Z'),
         idempotencyKey: 'key-1',
       },
@@ -46,7 +47,7 @@ function claimedDelivery(): ClaimedDelivery {
     tenantId: queued.tenantId,
     campaignId: 'campaign-1',
     channel: 'EMAIL',
-    attempt: 1,
+    attempt: retryCount + 1,
     recipient: { recipientId: 'r-42', email: 'r42@example.com', phone: null },
     campaignName: 'Winter sale',
     template: 'Hello {{recipientId}}',
@@ -120,11 +121,36 @@ class FakeConsumer extends DeliveryConsumer {
   }
 }
 
+class FakeQueue extends DeliveryQueue {
+  readonly retries: { job: QueuedDelivery; step: number }[] = [];
+  failRetry: Error | null = null;
+
+  publish(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  publishRetry(job: QueuedDelivery, step: number): Promise<void> {
+    this.retries.push({ job, step });
+
+    return this.failRetry === null ? Promise.resolve() : Promise.reject(this.failRetry);
+  }
+
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 function build() {
   const store = new FakeStore();
   const provider = new FakeProvider();
+  const queue = new FakeQueue();
 
-  return { worker: new DeliveryWorker(store, new FakeConsumer(), provider), store, provider };
+  return {
+    worker: new DeliveryWorker(store, new FakeConsumer(), provider, queue),
+    store,
+    provider,
+    queue,
+  };
 }
 
 describe('DeliveryWorker', () => {
@@ -160,20 +186,57 @@ describe('DeliveryWorker', () => {
     expect(store.failures).toEqual([]);
   });
 
-  it('records a provider refusal and keeps the reason on the aggregate', async () => {
-    const { worker, store, provider } = build();
+  it('schedules a retryable refusal on the retry lane instead of failing the job', async () => {
+    const { worker, store, provider, queue } = build();
     provider.error = new ProviderError('provider responded 503', true, 'email');
 
     await worker.handle(queued);
 
-    expect(store.claimed?.notification.currentStatus).toBe('FAILED');
-    expect(store.claimed?.notification.currentRetryCount).toBe(1);
+    const notification = store.claimed?.notification;
+    expect(notification?.currentStatus).toBe('PENDING');
+    expect(notification?.currentRetryCount).toBe(1);
+    expect(notification?.currentScheduledAt.getTime()).toBeGreaterThan(Date.now());
     expect(store.failures).toHaveLength(1);
     expect(store.failures[0]?.error).toMatchObject({
       message: 'provider responded 503',
       retryable: true,
     });
+    expect(queue.retries).toHaveLength(1);
+    expect(queue.retries[0]?.step).toBe(1);
+    expect(queue.retries[0]?.job).toMatchObject({ jobId: 'job-1', retryCount: 1 });
     expect(store.sent).toEqual([]);
+  });
+
+  it('fails a refusal the provider will never accept, without a retry', async () => {
+    const { worker, store, provider, queue } = build();
+    provider.error = new ProviderError('provider responded 422', false, 'email');
+
+    await worker.handle(queued);
+
+    expect(store.claimed?.notification.currentStatus).toBe('FAILED');
+    expect(store.claimed?.notification.currentRetryCount).toBe(1);
+    expect(queue.retries).toEqual([]);
+  });
+
+  it('stops retrying once the budget is spent', async () => {
+    const { worker, store, provider, queue } = build();
+    store.claimed = claimedDelivery(4);
+    provider.error = new ProviderError('provider responded 503', true, 'email');
+
+    await worker.handle(queued);
+
+    expect(store.claimed?.notification.currentStatus).toBe('FAILED');
+    expect(store.claimed?.notification.currentRetryCount).toBe(5);
+    expect(queue.retries).toEqual([]);
+  });
+
+  it('keeps the database schedule when the retry lane is unavailable', async () => {
+    const { worker, store, provider, queue } = build();
+    provider.error = new ProviderError('provider responded 503', true, 'email');
+    queue.failRetry = new Error('broker unavailable');
+
+    await expect(worker.handle(queued)).resolves.toBeUndefined();
+    expect(store.claimed?.notification.currentStatus).toBe('PENDING');
   });
 
   it('treats an unexpected error as a retryable provider failure', async () => {
@@ -183,6 +246,7 @@ describe('DeliveryWorker', () => {
     await worker.handle(queued);
 
     expect(store.failures[0]?.error.retryable).toBe(true);
+    expect(store.claimed?.notification.currentStatus).toBe('PENDING');
   });
 
   it('propagates a persistence failure so the broker redelivers the message', async () => {

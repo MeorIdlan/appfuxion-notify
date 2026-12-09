@@ -174,6 +174,17 @@ export class PrismaCampaignRepository extends CampaignRepository {
         },
       });
 
+      // FR-5's retry queue is the work waiting on a scheduled retry (FR-14): PENDING with
+      // at least one attempt behind it. FAILED jobs are past their budget, not waiting.
+      const retryQueueSize = await tx.notificationJob.count({
+        where: {
+          tenantId: tenantId.value,
+          campaignId,
+          status: 'PENDING',
+          retryCount: { gt: 0 },
+        },
+      });
+
       // Failure reasons live in the attempt's JSON response, which Prisma cannot group by.
       const failures = await tx.$queryRaw<{ reason: string; count: bigint }[]>`
         SELECT COALESCE(response->>'reason', response->>'error', 'unknown') AS reason,
@@ -194,6 +205,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
         campaign: toSnapshot(campaign),
         statusCounts,
         throughputPerMinute,
+        retryQueueSize,
         failures: failures.map((failure) => ({
           reason: failure.reason,
           count: Number(failure.count),

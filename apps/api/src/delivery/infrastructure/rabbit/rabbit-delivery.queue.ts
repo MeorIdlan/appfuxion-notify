@@ -8,6 +8,7 @@ import {
   DELIVERY_EXCHANGE,
   assertDeliveryTopology,
   deliveryRoutingKey,
+  retryQueueName,
 } from './rabbit-topology.js';
 
 /**
@@ -50,6 +51,25 @@ export class RabbitDeliveryQueue extends DeliveryQueue implements OnModuleDestro
       await channel.waitForConfirms();
     } catch (error) {
       // The channel is suspect; drop it so the next call reconnects.
+      this.channelPromise = null;
+      throw error;
+    }
+  }
+
+  override async publishRetry(job: QueuedDelivery, step: number): Promise<void> {
+    const channel = await this.channel();
+
+    try {
+      // The default exchange routes by queue name; no extra binding to keep in sync.
+      channel.publish('', retryQueueName(job.channel, step), Buffer.from(JSON.stringify(job)), {
+        persistent: true,
+        contentType: 'application/json',
+        messageId: `${job.jobId}:${step}`,
+        timestamp: Math.floor(Date.now() / 1000),
+      });
+
+      await channel.waitForConfirms();
+    } catch (error) {
       this.channelPromise = null;
       throw error;
     }

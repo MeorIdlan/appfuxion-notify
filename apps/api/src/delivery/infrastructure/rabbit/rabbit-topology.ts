@@ -1,6 +1,8 @@
 import type { Channel as AmqpChannel } from 'amqplib';
 import { CHANNELS, type Channel } from '@appfuxion/shared';
 
+import { MAX_DELIVERY_ATTEMPTS, backoffFor } from '../../domain/notification.js';
+
 /**
  * The broker topology (FR-13, FR-21). One direct exchange, one quorum queue per channel,
  * and a dead-letter exchange every queue falls back to. Quorum queues survive a broker
@@ -14,12 +16,25 @@ export const DELIVERY_DEAD_LETTER_QUEUE = 'delivery.dlq';
 /** How many times a message may be redelivered before the broker dead-letters it. */
 export const DELIVERY_LIMIT = 5;
 
+/** A retry can only follow attempts 1..4; the fifth failure is terminal (FR-14). */
+export const MAX_RETRY_STEP = MAX_DELIVERY_ATTEMPTS - 1;
+
 export function deliveryQueueName(channel: Channel): string {
   return `delivery.${channel.toLowerCase()}`;
 }
 
 export function deliveryRoutingKey(channel: Channel): string {
   return channel.toLowerCase();
+}
+
+/**
+ * The retry lane (FR-14, system design 4.3). One delay queue per backoff step, because a
+ * shared queue with mixed TTLs lets a long-delay message block the short ones behind it.
+ * A message waits out its TTL and is dead-lettered back to its channel's queue, so a retry
+ * costs no polling and fresh traffic stays ahead of the retry backlog.
+ */
+export function retryQueueName(channel: Channel, step: number): string {
+  return `delivery.${channel.toLowerCase()}.retry.${step}`;
 }
 
 /** Declared by both the publisher and the consumer: idempotent, and either may start first. */
@@ -41,5 +56,19 @@ export async function assertDeliveryTopology(channel: AmqpChannel): Promise<void
       },
     });
     await channel.bindQueue(queue, DELIVERY_EXCHANGE, deliveryRoutingKey(deliveryChannel));
+
+    // Classic queues: the delay lane needs a per-queue TTL, which quorum queues do not take.
+    // Changing the backoff means these arguments change, and RabbitMQ refuses a redeclare
+    // with different arguments - delete the retry queues (or version their names) to roll it.
+    for (let step = 1; step <= MAX_RETRY_STEP; step += 1) {
+      await channel.assertQueue(retryQueueName(deliveryChannel, step), {
+        durable: true,
+        arguments: {
+          'x-message-ttl': backoffFor(step),
+          'x-dead-letter-exchange': DELIVERY_EXCHANGE,
+          'x-dead-letter-routing-key': deliveryRoutingKey(deliveryChannel),
+        },
+      });
+    }
   }
 }

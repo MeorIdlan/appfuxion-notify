@@ -31,7 +31,7 @@ export class DeliveryRuntime implements OnApplicationBootstrap, OnModuleDestroy 
     @Inject(DELIVERY_CONFIG) private readonly config: DeliveryConfig,
   ) {
     this.feeder = new DeliveryFeeder(store, queue, config);
-    this.worker = new DeliveryWorker(store, consumer, provider);
+    this.worker = new DeliveryWorker(store, consumer, provider, queue);
   }
 
   onApplicationBootstrap(): void {

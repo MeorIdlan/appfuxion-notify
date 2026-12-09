@@ -162,7 +162,7 @@ beforeAll(async () => {
   queue = new RabbitDeliveryQueue(config);
   consumer = new RabbitDeliveryConsumer(config);
   feeder = new DeliveryFeeder(store, queue, config);
-  const worker = new DeliveryWorker(store, consumer, new HttpProviderClient(config));
+  const worker = new DeliveryWorker(store, consumer, new HttpProviderClient(config), queue);
 
   broker = await amqp.connect(config.rabbitUrl);
   brokerChannel = await broker.createChannel();
