@@ -95,9 +95,17 @@ the ingest path streams.
 ### 4.2 The feeder's high-water mark
 
 Before leasing, the feeder reads each channel queue's depth (a passive declare on the connection it
-already holds). At or above `DELIVERY_QUEUE_HIGH_WATER` (5,000) that channel is closed to it; below
+already holds). At or above its high-water mark that channel is closed to it; below
 `DELIVERY_QUEUE_LOW_WATER` (1,000) it reopens. The gap is hysteresis: a feeder that reacted to every
 message would oscillate at the line.
+
+The mark itself is not a fixed count any more. It is derived from **the rate the feeder actually
+sustains** over a fifteen-second window and the lease: `rate × leaseMs × DELIVERY_QUEUE_BACKLOG_SAFETY`
+(0.8), clamped between `lowWater + feedBatch` and the queue ceiling. The reason is the benchmark: a
+fixed 5,000 was 45 seconds of work at 110/s but 87 seconds at 57/s, and a backlog longer than the
+60-second lease means the feeder hands out work whose lease expires before it is consumed. Keeping
+the backlog at a fraction of a lease is what stops that, whatever the rate turns out to be. With no
+rate measured yet (a cold start), the configured `DELIVERY_QUEUE_HIGH_WATER` applies.
 
 The closed channel is then **left out of the lease query**, not leased and released. That detail
 matters more than it looks: the due rows ordered by `scheduledAt` are the oldest work, so a paused
@@ -185,6 +193,7 @@ actual figure.
 | ingest batch | the parser's 500-row batch (`CsvRecipientParser`) |
 | queue high/low water | `DELIVERY_QUEUE_HIGH_WATER` (5,000) / `DELIVERY_QUEUE_LOW_WATER` (1,000) |
 | queue ceiling | `DELIVERY_QUEUE_MAX` (20,000) |
+| queue safety factor | `DELIVERY_QUEUE_BACKLOG_SAFETY` (0.8), the fraction of a lease the queue may hold |
 | backlog bound | `DELIVERY_MAX_BACKLOG_MINUTES` (20,160) |
 | ingest and delivery throughput | `docs/scaling-benchmark.md`, printed by `tools/benchmark/` |
 

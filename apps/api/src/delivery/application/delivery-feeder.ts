@@ -3,7 +3,11 @@ import { CHANNELS, type Channel } from '@appfuxion/shared';
 
 import { logEvent } from '../../observability/structured-log.js';
 import type { DeliveryConfig } from '../delivery.config.js';
+import { effectiveHighWater } from './back-pressure.js';
 import type { DeliveryQueue, DeliveryStore, QueuedDelivery } from './ports.js';
+
+/** How far back the feeder looks to measure its own publish rate. */
+const RATE_WINDOW_MS = 15_000;
 
 /**
  * The feeder (FR-13, FR-21, FR-33). It reads due jobs out of Postgres and hands batches to the
@@ -22,6 +26,9 @@ export class DeliveryFeeder {
   private running: Promise<void> | null = null;
   /** Channels paused for back-pressure; kept between passes so the threshold has hysteresis. */
   private readonly paused = new Set<Channel>();
+  /** Publish-rate history over the last few seconds, for the lease-derived high-water mark. */
+  private readonly history: { at: number; total: number }[] = [];
+  private publishedTotal = 0;
 
   constructor(
     private readonly store: DeliveryStore,
@@ -57,7 +64,8 @@ export class DeliveryFeeder {
       logEvent(this.logger, 'delivery.feed.completed', { count: completed, status: 'COMPLETED' });
     }
 
-    const open = await this.openChannels();
+    const highWater = effectiveHighWater(this.publishRate(now), this.config);
+    const open = await this.openChannels(highWater);
 
     if (open.length === 0) {
       return 0;
@@ -77,6 +85,8 @@ export class DeliveryFeeder {
       throw error;
     }
 
+    this.publishedTotal += jobs.length;
+
     logEvent(this.logger, 'delivery.feed.published', {
       count: jobs.length,
       status: 'PENDING',
@@ -87,6 +97,32 @@ export class DeliveryFeeder {
   }
 
   /**
+   * The feeder's own publish rate over the recent window. It includes the pauses between passes, so
+   * it is the sustained rate the consumer allows - which is exactly the number the high-water mark
+   * needs: a backlog longer than a lease is work handed out twice.
+   */
+  private publishRate(now: Date): number {
+    const at = now.getTime();
+    this.history.push({ at, total: this.publishedTotal });
+
+    // Keep one sample older than the window so the rate spans at least the window, and drop the
+    // rest: a short history is what makes the rate react to a change in consumer speed.
+    while (this.history.length > 2 && (this.history[1]?.at ?? at) <= at - RATE_WINDOW_MS) {
+      this.history.shift();
+    }
+
+    const oldest = this.history[0];
+
+    if (oldest === undefined || this.history.length < 2) {
+      return 0;
+    }
+
+    const seconds = (at - oldest.at) / 1_000;
+
+    return seconds > 0 ? (this.publishedTotal - oldest.total) / seconds : 0;
+  }
+
+  /**
    * The channels the feeder may publish to this pass. A channel that reaches the high-water mark is
    * paused until it drains below the low-water mark: reacting to every message would make the
    * feeder oscillate on the line, and a queue pinned at 5,000 is not a queue that recovered.
@@ -94,7 +130,7 @@ export class DeliveryFeeder {
    * A depth we cannot read is not a reason to stop feeding - publishing will fail loudly if the
    * broker is really gone, and a passive declare can fail transiently while the queue is fine.
    */
-  private async openChannels(): Promise<Channel[]> {
+  private async openChannels(highWater: number): Promise<Channel[]> {
     const open: Channel[] = [];
 
     for (const channel of CHANNELS) {
@@ -119,13 +155,13 @@ export class DeliveryFeeder {
 
         this.paused.delete(channel);
         logEvent(this.logger, 'delivery.feed.resumed', { channel, depth, status: 'OPEN' });
-      } else if (depth >= this.config.queueHighWater) {
+      } else if (depth >= highWater) {
         this.paused.add(channel);
         logEvent(this.logger, 'delivery.feed.paused', {
           channel,
           depth,
           status: 'CLOSED',
-          highWater: this.config.queueHighWater,
+          highWater,
         });
         continue;
       }

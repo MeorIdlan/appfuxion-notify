@@ -84,8 +84,8 @@ Ranked from these runs, which is the order the system is designed to fail in:
 5. **Lease expiry under a deep backlog.** The 6,000-row run at 57/s published 6,971 messages for
    6,000 jobs: at that rate the 5,000-message high-water mark is 87 seconds of work, longer than the
    60-second lease, so some jobs were republished while still queued. Harmless - the claim skips a
-   duplicate - but wasteful, and the correction is to derive the high-water mark from
-   `leaseMs × rate` rather than fixing it at 5,000.
+   duplicate - but wasteful. **Fixed since:** the mark is now derived from the measured rate and the
+   lease (`docs/scaling.md` §4.2), so the backlog stays a fraction of a lease at any rate.
 
 Two costs outside the measured path are worth recording because they are real at 2M:
 
@@ -101,9 +101,8 @@ Two costs outside the measured path are worth recording because they are real at
   100-second figure was a claim, not a measurement.
 - The capacity plan keeps one worker per account band, now with the prefetch arithmetic behind it:
   `workers ≈ quota ÷ (prefetch ÷ latency)`.
-- Two follow-ups are worth a card each: derive the queue high-water mark from the lease, and index
-  `recipients.campaignId` so campaign deletion (retention) is not a table scan per campaign.
-
+- The queue high-water mark is now derived from the measured rate and the lease (the lease-expiry
+  finding above), and the retention index for `recipients.campaignId` is its own card.
 ## 6. How the numbers were produced
 
 - Ingest drives the real `CreateCampaign` use case: streamed CSV, validation, the rule pipeline, the

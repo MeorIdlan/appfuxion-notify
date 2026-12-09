@@ -31,6 +31,7 @@ function config(overrides: Partial<DeliveryConfig> = {}): DeliveryConfig {
     queueMax: 20_000,
     queueHighWater: 5_000,
     queueLowWater: 1_000,
+    queueBacklogSafety: 0.8,
     maxBacklogMinutes: 20_160,
     redisUrl: 'redis://unused',
     rateLimitPerMinute: 100,

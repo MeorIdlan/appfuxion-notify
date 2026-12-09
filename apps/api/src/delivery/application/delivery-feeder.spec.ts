@@ -19,6 +19,7 @@ const config: DeliveryConfig = {
   queueMax: 20_000,
   queueHighWater: 5_000,
   queueLowWater: 1_000,
+  queueBacklogSafety: 0.8,
   maxBacklogMinutes: 20_160,
   redisUrl: 'redis://unused',
   rateLimitPerMinute: 100,
@@ -211,6 +212,32 @@ describe('DeliveryFeeder', () => {
 
     expect(queue.published).toEqual([]);
     expect(store.order).toEqual(['recover', 'complete']);
+  });
+
+  it('keeps the configured high-water mark until it has measured a rate', async () => {
+    const { feeder, queue, store } = build();
+    store.leased = [job('email-1', 'EMAIL')];
+    queue.depths.EMAIL = 4_000;
+
+    await feeder.tick(new Date('2026-12-09T10:00:00Z'));
+
+    // 4,000 is under the configured 5,000: a cold feeder has no rate to derive from yet.
+    expect(store.leaseChannels.at(-1)).toEqual(['EMAIL', 'SMS', 'PUSH']);
+  });
+
+  it('derives a lower high-water mark from the rate it actually sustains', async () => {
+    const { feeder, queue, store } = build();
+    store.leased = [job('email-1', 'EMAIL'), job('sms-1', 'SMS')];
+
+    await feeder.tick(new Date('2026-12-09T10:00:00Z'));
+    await feeder.tick(new Date('2026-12-09T10:00:10Z'));
+
+    // 4 published over 10 s is 0.4/s; 0.4 x 60 s x 0.8 is below the floor, so the floor applies:
+    // low-water + a batch. A 1,500-deep queue is under the configured 5,000 but over that floor.
+    queue.depths.EMAIL = 1_500;
+    await feeder.tick(new Date('2026-12-09T10:00:11Z'));
+
+    expect(store.leaseChannels.at(-1)).toEqual(['SMS', 'PUSH']);
   });
 
   it('keeps feeding when a queue depth cannot be read', async () => {

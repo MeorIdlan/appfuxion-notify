@@ -45,6 +45,12 @@ export interface DeliveryConfig {
    * (14 days) is the ceiling of what one account, one channel can promise.
    */
   maxBacklogMinutes: number;
+  /**
+   * How much of a lease the queue may hold (FR-33). The feeder derives each channel's high-water
+   * mark from its measured publish rate and `leaseMs`, times this factor: at 1 the backlog is a full
+   * lease of work, so a message's lease could expire just before it is consumed.
+   */
+  queueBacklogSafety: number;
   /** Redis: shared token buckets and dedup keys (FR-16). */
   redisUrl: string;
   /** Tokens per channel per window; the provider's quota is the default. */
@@ -85,6 +91,7 @@ const DEFAULTS = {
   queueHighWater: 5_000,
   queueLowWater: 1_000,
   maxBacklogMinutes: 20_160,
+  queueBacklogSafety: 0.8,
   redisUrl: 'redis://localhost:6379',
   rateLimitPerMinute: 100,
   rateLimitWindowMs: 60_000,
@@ -107,6 +114,10 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
   const queueMax = readInteger(env.DELIVERY_QUEUE_MAX, DEFAULTS.queueMax);
   const queueHighWater = readInteger(env.DELIVERY_QUEUE_HIGH_WATER, DEFAULTS.queueHighWater);
   const queueLowWater = readCount(env.DELIVERY_QUEUE_LOW_WATER, DEFAULTS.queueLowWater);
+  const queueBacklogSafety = readFraction(
+    env.DELIVERY_QUEUE_BACKLOG_SAFETY,
+    DEFAULTS.queueBacklogSafety,
+  );
 
   // low < high <= max, or the feeder either oscillates on every message or feeds a queue that the
   // broker is about to start refusing.
@@ -114,6 +125,12 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
     throw new Error(
       `back-pressure thresholds must satisfy 0 <= DELIVERY_QUEUE_LOW_WATER (${String(queueLowWater)}) ` +
         `< DELIVERY_QUEUE_HIGH_WATER (${String(queueHighWater)}) <= DELIVERY_QUEUE_MAX (${String(queueMax)})`,
+    );
+  }
+
+  if (!(queueBacklogSafety > 0 && queueBacklogSafety <= 1)) {
+    throw new Error(
+      `DELIVERY_QUEUE_BACKLOG_SAFETY must be greater than 0 and at most 1, got ${String(queueBacklogSafety)}`,
     );
   }
 
@@ -136,6 +153,7 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
     queueHighWater,
     queueLowWater,
     maxBacklogMinutes: readInteger(env.DELIVERY_MAX_BACKLOG_MINUTES, DEFAULTS.maxBacklogMinutes),
+    queueBacklogSafety,
     redisUrl: env.REDIS_URL?.trim() || DEFAULTS.redisUrl,
     rateLimitPerMinute: readInteger(
       env.DELIVERY_RATE_LIMIT_PER_MINUTE,
@@ -173,4 +191,11 @@ function readCount(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
 
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+/** A ratio in (0, 1] such as the backlog safety factor. */
+function readFraction(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 1 ? parsed : fallback;
 }
