@@ -50,11 +50,12 @@ model Tenant {
   createdAt           DateTime @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime @updatedAt @db.Timestamptz(3)
 
-  campaigns  Campaign[]
-  recipients Recipient[]
-  jobs       NotificationJob[]
-  attempts   DeliveryAttempt[]
-  outbox     OutboxEvent[]
+  campaigns    Campaign[]
+  recipients   Recipient[]
+  jobs         NotificationJob[]
+  attempts     DeliveryAttempt[]
+  outbox       OutboxEvent[]
+  suppressions Suppression[]
 
   @@map("tenants")
 }
@@ -96,13 +97,30 @@ model Recipient {
   timezone    String   @default("UTC")
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
 
-  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  campaign Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  campaign Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   jobs     NotificationJob[]
 
   @@unique([campaignId, recipientId])
   @@index([tenantId, campaignId])
   @@map("recipients")
+}
+
+/// The tenant's opt-out list (FR-25). An address here is checked before a job is enqueued,
+/// and its job is written SKIPPED so the feeder never leases it. Keyed by the address the
+/// channel sends to, not by the tenant's recipient id: an opt-out follows the person.
+model Suppression {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  channel   Channel
+  address   String
+  reason    String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, channel, address])
+  @@map("suppressions")
 }
 
 /// The unit of delivery. A unique idempotency key plus the status index let workers
@@ -138,14 +156,14 @@ model NotificationJob {
 
 /// Every provider call, success or failure, kept for auditing and the error breakdown.
 model DeliveryAttempt {
-  id         String          @id @default(uuid()) @db.Uuid
-  tenantId   String          @db.Uuid
-  jobId      String          @db.Uuid
-  attempt    Int
-  provider   String
-  status     DeliveryOutcome
-  response   Json?
-  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+  id        String          @id @default(uuid()) @db.Uuid
+  tenantId  String          @db.Uuid
+  jobId     String          @db.Uuid
+  attempt   Int
+  provider  String
+  status    DeliveryOutcome
+  response  Json?
+  createdAt DateTime        @default(now()) @db.Timestamptz(3)
 
   tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   job    NotificationJob @relation(fields: [jobId], references: [id], onDelete: Cascade)

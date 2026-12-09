@@ -30,7 +30,7 @@ import { TenantId } from '../../shared/domain/tenant-id.js';
 import { CampaignExceptionFilter } from './campaign-exception.filter.js';
 import { readCampaignUpload } from './campaign-multipart.js';
 import { parseListCampaignsQuery } from './list-campaigns-query.js';
-import { Tenant, TenantGuard } from './tenant-context.js';
+import { Tenant, TenantGuard } from '../../shared/api/tenant-context.js';
 
 @Controller('campaigns')
 @UseGuards(TenantGuard)

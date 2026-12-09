@@ -8,8 +8,8 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
-import { TenantDirectory } from '../application/ports.js';
-import { TenantId } from '../../shared/domain/tenant-id.js';
+import { TenantDirectory } from '../application/tenant-directory.js';
+import { TenantId } from '../domain/tenant-id.js';
 
 export interface RequestWithTenant extends Request {
   tenantId?: TenantId;

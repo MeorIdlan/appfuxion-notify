@@ -39,8 +39,3 @@ export interface RequeueOutcome {
   requeued: number;
   status: CampaignStatus;
 }
-
-/** Resolves the tenant a request acts for (the interim seam for the OIDC claim). */
-export abstract class TenantDirectory {
-  abstract findByIdentifier(identifier: string): Promise<TenantId | null>;
-}

@@ -1,7 +1,15 @@
 import { Module } from '@nestjs/common';
 
+import { PrismaTenantDirectory } from '../shared/infrastructure/prisma-tenant.directory.js';
+import { TenantDirectory } from '../shared/application/tenant-directory.js';
+import { TenantGuard } from '../shared/api/tenant-context.js';
 import type { CampaignRuleContext, NotificationRuleContext } from './domain/contexts.js';
 import { RuleEngine } from './domain/rule.js';
+import { SuppressionRule } from './domain/suppression.rule.js';
+import { SuppressionStore } from './application/suppression.store.js';
+import { Suppressions } from './application/suppressions.js';
+import { SuppressionsController } from './api/suppressions.controller.js';
+import { PrismaSuppressionStore } from './infrastructure/prisma-suppression.store.js';
 
 /** The notification pipeline: suppression, quiet hours, dedup (S2, S3, S6). */
 export const NOTIFICATION_RULE_ENGINE = 'NOTIFICATION_RULE_ENGINE';
@@ -10,15 +18,22 @@ export const NOTIFICATION_RULE_ENGINE = 'NOTIFICATION_RULE_ENGINE';
 export const CAMPAIGN_RULE_ENGINE = 'CAMPAIGN_RULE_ENGINE';
 
 /**
- * The rules module owns the policy, not the data: each rule is provided by the story that
- * adds it and appended to its pipeline's factory, so the order is visible in one place.
+ * The rules module owns the policy and its supporting list. Each rule is provided by the
+ * story that adds it and appended to its pipeline's factory, so the order is visible here.
  */
 @Module({
+  controllers: [SuppressionsController],
   providers: [
+    Suppressions,
+    SuppressionRule,
+    { provide: SuppressionStore, useClass: PrismaSuppressionStore },
+    { provide: TenantDirectory, useClass: PrismaTenantDirectory },
+    TenantGuard,
     {
       provide: NOTIFICATION_RULE_ENGINE,
-      useFactory: (): RuleEngine<NotificationRuleContext> =>
-        new RuleEngine<NotificationRuleContext>(),
+      useFactory: (suppression: SuppressionRule): RuleEngine<NotificationRuleContext> =>
+        new RuleEngine<NotificationRuleContext>([suppression]),
+      inject: [SuppressionRule],
     },
     {
       provide: CAMPAIGN_RULE_ENGINE,
