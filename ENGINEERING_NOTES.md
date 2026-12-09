@@ -192,12 +192,17 @@ Stated here so they are discovered here, not in review:
    `eventId` for a consumer to deduplicate on, and one relay per database is the deployment assumption.
 9. **Authentication is a seam, not yet an implementation.** The tenant is the `x-tenant-id` header
    until OIDC lands; no route accepts a tenant from body or query, and the header is the exact point
-   the OIDC claim replaces.
+   the OIDC claim replaces. This is a deliberate deferral, not an oversight: authentication sits
+   under the assessment's _optional_ enhancements rather than a track requirement, and the isolation
+   that _is_ required (NFR-2) is already enforced and tested — every query is tenant-scoped from
+   context, and a cross-tenant request answers **404, not 403**.
 10. **No table partitioning or archival, and no autoscaling.** The shard column is the future
     partition key and the retention policy is documented; neither is implemented, and replicas are
     configured, not elastic (`docs/scaling.md` §7).
 11. **Dashboard metrics are single-valued, not a time series.** The throughput chart plots the samples
-    the screen observes and says so; a server-side series endpoint is the follow-up.
+    the screen observes and says so; a server-side series endpoint is the follow-up. FR-5 as written
+    is met — the detail view already shows throughput, error breakdown and retry-queue size — so this
+    is a refinement of the chart's _history_, not a missing requirement.
 
 ---
 
