@@ -19,8 +19,13 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      // The app's API namespace. `/campaigns` stays a screen route, `/api/campaigns` is the
+      // resource, so the SPA's deep links are never answered by the API.
+      '/api': {
+        target: apiTarget,
+        rewrite: (path: string) => path.replace(/^\/api/, ''),
+      },
       '/health': apiTarget,
-      '/channels': apiTarget,
     },
   },
   test: {

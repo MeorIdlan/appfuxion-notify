@@ -40,8 +40,10 @@ function AlertTitle({ className, ...props }: React.ComponentProps<'p'>) {
   return <p data-slot="alert-title" className={cn('text-body-strong', className)} {...props} />;
 }
 
-function AlertDescription({ className, ...props }: React.ComponentProps<'p'>) {
-  return <p data-slot="alert-description" className={cn('mt-1 text-body', className)} {...props} />;
+function AlertDescription({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <div data-slot="alert-description" className={cn('mt-1 text-body', className)} {...props} />
+  );
 }
 
 export { Alert, AlertDescription, AlertTitle };

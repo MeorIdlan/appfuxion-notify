@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
  * touch target in every size, and the focus ring comes from the global `:focus-visible` rule.
  */
 const buttonVariants = cva(
-  'inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md text-body-strong whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md text-body-strong whitespace-nowrap no-underline transition-colors disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {

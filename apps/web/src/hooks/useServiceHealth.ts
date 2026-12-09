@@ -18,7 +18,7 @@ export function useServiceHealth(): { health: ServiceHealth; refresh: () => void
     const controller = new AbortController();
     setHealth({ status: 'loading' });
 
-    fetch('/health', { signal: controller.signal })
+    fetch('/api/health', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) {
           throw new Error(`API responded ${response.status}`);
