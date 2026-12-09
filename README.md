@@ -362,6 +362,8 @@ permissions and concurrency cancellation:
 
 1. **Lint, typecheck, build and test** — `npm ci`, lint, `format:check`, typecheck, build, the design,
    shared, API and web suites, the database suite against a Postgres 17 service, then the seed.
-2. **Build images and smoke-test the stack** — builds both images, starts compose, waits for
-   `/health/ready` through the web proxy, asserts the channels endpoint and the app shell, and tears
-   the stack down even when a step fails.
+2. **Build images and smoke-test the stack** - builds both images, starts compose, waits for
+   `/health/ready` through the web proxy, asserts the channels endpoint and the app shell, then
+   asserts that every `delivery.<channel>.v2` queue in RabbitMQ has a consumer attached: the API
+   container is also the delivery node, so a stack whose worker never reached the broker fails the
+   run instead of hiding behind a healthy HTTP probe. The stack is torn down even when a step fails.

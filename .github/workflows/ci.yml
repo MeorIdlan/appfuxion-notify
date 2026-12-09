@@ -119,6 +119,33 @@ jobs:
           curl -fsS http://localhost:8080/ | grep -q 'id="root"'
           docker compose ps
 
+      # The HTTP checks above prove nginx and the API answer. This proves the other half of the
+      # stack came up as well: the API container is also a delivery node, so its worker must have
+      # declared the broker topology and be consuming each channel's queue. A stack that is merely
+      # "up" can still have a worker that never reached RabbitMQ, and no HTTP probe would say so.
+      - name: Assert the worker is attached to the broker
+        run: |
+          queues=""
+          missing=""
+          for attempt in $(seq 1 20); do
+            queues=$(docker compose exec -T rabbitmq rabbitmqctl -q list_queues name consumers || true)
+            missing=""
+            for channel in email sms push; do
+              printf '%s\n' "$queues" | grep -qE "^delivery\.${channel}\.v2[[:space:]]+[1-9]" \
+                || missing="$missing $channel"
+            done
+            if [ -z "$missing" ]; then
+              break
+            fi
+            sleep 3
+          done
+          if [ -n "$missing" ]; then
+            echo "no consumer on the delivery queue(s) for:$missing"
+            printf '%s\n' "$queues"
+            exit 1
+          fi
+          printf '%s\n' "$queues" | grep -E '^delivery\.' | sort
+
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color
