@@ -1,0 +1,118 @@
+import { Redis } from 'ioredis';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { CHANNELS } from '@appfuxion/shared';
+
+import type { DeliveryConfig } from '../src/delivery/delivery.config.js';
+import { RateLimiterError } from '../src/delivery/application/ports.js';
+import { RedisRateLimiter } from '../src/delivery/infrastructure/redis/redis-rate-limiter.js';
+
+const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
+
+function config(overrides: Partial<DeliveryConfig> = {}): DeliveryConfig {
+  return {
+    enabled: false,
+    rabbitUrl: 'amqp://unused',
+    providerBaseUrl: 'http://unused',
+    providerTimeoutMs: 1_000,
+    feedBatchSize: 10,
+    feedIntervalMs: 1_000,
+    leaseMs: 60_000,
+    processingTimeoutMs: 300_000,
+    prefetch: 1,
+    redisUrl,
+    rateLimitPerMinute: 2,
+    rateLimitWindowMs: 300,
+    rateLimitMaxWaitMs: 3_000,
+    ...overrides,
+  };
+}
+
+const keys = CHANNELS.map((channel) => `notify:rate:${channel.toLowerCase()}`);
+
+describe('RedisRateLimiter', () => {
+  let redis: Redis;
+  let limiter: RedisRateLimiter;
+
+  beforeAll(async () => {
+    redis = new Redis(redisUrl);
+    await redis.ping();
+  });
+
+  beforeEach(async () => {
+    await redis.del(...keys);
+    limiter = new RedisRateLimiter(config());
+  });
+
+  afterAll(async () => {
+    await redis.del(...keys);
+    await limiter?.close();
+    await redis.quit();
+  });
+
+  it('grants exactly the bucket capacity, then waits for a refill', async () => {
+    const startedAt = Date.now();
+
+    await limiter.acquire('EMAIL');
+    await limiter.acquire('EMAIL');
+
+    expect(Date.now() - startedAt).toBeLessThan(150);
+
+    // Third token has to wait for the window to refill part of the bucket.
+    await limiter.acquire('EMAIL');
+
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(100);
+  });
+
+  it('shares the bucket between workers', async () => {
+    const other = new RedisRateLimiter(config());
+    const startedAt = Date.now();
+
+    try {
+      await limiter.acquire('SMS');
+      await limiter.acquire('SMS');
+
+      // A second worker process sees the same key, so it must wait too.
+      await other.acquire('SMS');
+
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(100);
+    } finally {
+      await other.close();
+    }
+  });
+
+  it('keeps one bucket per channel', async () => {
+    await limiter.acquire('EMAIL');
+    await limiter.acquire('EMAIL');
+
+    const startedAt = Date.now();
+    await limiter.acquire('PUSH');
+
+    expect(Date.now() - startedAt).toBeLessThan(100);
+  });
+
+  it('refuses rather than blocking forever when the wait would exceed the budget', async () => {
+    const impatient = new RedisRateLimiter(
+      config({ rateLimitPerMinute: 1, rateLimitWindowMs: 10_000, rateLimitMaxWaitMs: 100 }),
+    );
+
+    try {
+      await impatient.acquire('PUSH');
+
+      await expect(impatient.acquire('PUSH')).rejects.toBeInstanceOf(RateLimiterError);
+    } finally {
+      await impatient.close();
+    }
+  });
+
+  it('fails closed when Redis is unreachable', async () => {
+    const offline = new RedisRateLimiter(
+      config({ redisUrl: 'redis://127.0.0.1:1', rateLimitMaxWaitMs: 500 }),
+    );
+
+    try {
+      await expect(offline.acquire('EMAIL')).rejects.toBeInstanceOf(RateLimiterError);
+    } finally {
+      await offline.close();
+    }
+  });
+});

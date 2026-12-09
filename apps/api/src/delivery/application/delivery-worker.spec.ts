@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
+import type { Channel } from '@appfuxion/shared';
 
 import { Notification } from '../domain/notification.js';
 import { TenantId } from '../../shared/domain/tenant-id.js';
@@ -11,6 +12,7 @@ import {
   DeliveryStore,
   ProviderClient,
   ProviderError,
+  RateLimiter,
   type ClaimedDelivery,
   type DeliveryHandler,
   type ProviderRequest,
@@ -60,8 +62,10 @@ class FakeStore extends DeliveryStore {
   sent: { claimed: ClaimedDelivery; result: ProviderResult }[] = [];
   failures: { claimed: ClaimedDelivery; error: ProviderError }[] = [];
   failRecordSent: Error | null = null;
+  claims = 0;
 
   claim(): Promise<ClaimedDelivery | null> {
+    this.claims += 1;
     return Promise.resolve(this.claimed);
   }
 
@@ -145,25 +149,43 @@ class FakeQueue extends DeliveryQueue {
   }
 }
 
+class FakeLimiter extends RateLimiter {
+  readonly acquired: string[] = [];
+  error: Error | null = null;
+
+  acquire(channel: Channel): Promise<void> {
+    this.acquired.push(channel);
+    return this.error === null ? Promise.resolve() : Promise.reject(this.error);
+  }
+
+  close(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 function build() {
   const store = new FakeStore();
   const provider = new FakeProvider();
   const queue = new FakeQueue();
+  const limiter = new FakeLimiter();
 
   return {
-    worker: new DeliveryWorker(store, new FakeConsumer(), provider, queue),
+    worker: new DeliveryWorker(store, new FakeConsumer(), provider, queue, limiter),
     store,
     provider,
     queue,
+    limiter,
   };
 }
 
 describe('DeliveryWorker', () => {
   it('renders the template and records a successful send', async () => {
-    const { worker, store, provider } = build();
+    const { worker, store, provider, limiter } = build();
     const delivery = store.claimed;
 
     await worker.handle(queued);
+
+    expect(limiter.acquired).toEqual(['EMAIL']);
 
     expect(provider.requests).toEqual([
       expect.objectContaining({
@@ -202,9 +224,22 @@ describe('DeliveryWorker', () => {
 
     await worker.handle(queued);
 
+    expect(store.claims).toBe(1);
     expect(provider.requests).toEqual([]);
     expect(store.sent).toEqual([]);
     expect(store.failures).toEqual([]);
+  });
+
+  it('gives the message back without claiming it when the quota cannot be granted', async () => {
+    const { worker, store, provider, limiter } = build();
+    limiter.error = new Error('rate limiter unavailable: connect ECONNREFUSED');
+
+    await expect(worker.handle(queued)).rejects.toThrow('rate limiter unavailable');
+
+    expect(store.claims).toBe(0);
+    expect(provider.requests).toEqual([]);
+    expect(store.failures).toEqual([]);
+    expect(store.sent).toEqual([]);
   });
 
   it('schedules a retryable refusal on the retry lane instead of failing the job', async () => {

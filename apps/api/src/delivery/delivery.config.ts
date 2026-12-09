@@ -24,6 +24,12 @@ export interface DeliveryConfig {
   prefetch: number;
   /** Redis: shared token buckets and dedup keys (FR-16). */
   redisUrl: string;
+  /** Tokens per channel per window; the provider's quota is the default. */
+  rateLimitPerMinute: number;
+  /** The window the bucket refills over. */
+  rateLimitWindowMs: number;
+  /** How long a worker may wait for a token before giving the message back. */
+  rateLimitMaxWaitMs: number;
 }
 
 const DEFAULTS = {
@@ -37,6 +43,9 @@ const DEFAULTS = {
   processingTimeoutMs: 300_000,
   prefetch: 8,
   redisUrl: 'redis://localhost:6379',
+  rateLimitPerMinute: 100,
+  rateLimitWindowMs: 60_000,
+  rateLimitMaxWaitMs: 30_000,
 } as const;
 
 export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryConfig {
@@ -54,6 +63,15 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
     ),
     prefetch: readInteger(env.DELIVERY_PREFETCH, DEFAULTS.prefetch),
     redisUrl: env.REDIS_URL?.trim() || DEFAULTS.redisUrl,
+    rateLimitPerMinute: readInteger(
+      env.DELIVERY_RATE_LIMIT_PER_MINUTE,
+      DEFAULTS.rateLimitPerMinute,
+    ),
+    rateLimitWindowMs: readInteger(env.DELIVERY_RATE_LIMIT_WINDOW_MS, DEFAULTS.rateLimitWindowMs),
+    rateLimitMaxWaitMs: readInteger(
+      env.DELIVERY_RATE_LIMIT_MAX_WAIT_MS,
+      DEFAULTS.rateLimitMaxWaitMs,
+    ),
   };
 }
 

@@ -25,6 +25,9 @@ const config: DeliveryConfig = {
   processingTimeoutMs: 300_000,
   prefetch: 4,
   redisUrl: 'redis://unused',
+  rateLimitPerMinute: 100,
+  rateLimitWindowMs: 60_000,
+  rateLimitMaxWaitMs: 30_000,
 };
 
 function job(id: string, channel: QueuedDelivery['channel']): QueuedDelivery {

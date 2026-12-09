@@ -291,7 +291,7 @@ boundary, forever.
 | --- | --- | --- | --- |
 | One channel's provider down | That channel's calls | Breaker opens, jobs delayed and requeued, other channels keep sending | One channel paused; retry queue grows in the detail view |
 | RabbitMQ unavailable | Queue and confirms | The feeder and outbox stop publishing; events and due jobs stay in Postgres; workers stop claiming; the relay retries on reconnect | Delivery pauses; outbox lag rises; resumes with nothing lost |
-| Redis unavailable | Buckets and dedup | The bucket fails closed to a conservative per-worker limit, so the provider limit is still respected; dedup falls back to the database | Delivery slows, nothing is lost or double-sent |
+| Redis unavailable | Buckets and dedup | The bucket fails closed: no worker can prove the platform-wide rate, so no call is made; the message is redelivered rather than failed, and delivery resumes when Redis does | Delivery pauses; nothing is lost or double-sent |
 | Postgres primary lost | Writes | API answers `503` with `Retry-After`; replica promoted; in-flight attempts retried | Brief refusal, then normal service; no lost jobs |
 | Read replica lag | Dashboard reads | Dashboard shows slightly stale counts; job rows stay authoritative | Counters lag by seconds |
 | Worker crashes mid-call | One job | RabbitMQ redelivers the unacked message; the claim and the unique key prevent a second send | Nothing, unless the provider already accepted (§4.1) |

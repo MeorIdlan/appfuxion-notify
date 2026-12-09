@@ -9,7 +9,13 @@ import {
 import { logEvent } from '../../observability/structured-log.js';
 import { DeliveryFeeder } from './delivery-feeder.js';
 import { DeliveryWorker } from './delivery-worker.js';
-import { DeliveryConsumer, DeliveryQueue, DeliveryStore, ProviderClient } from './ports.js';
+import {
+  DeliveryConsumer,
+  DeliveryQueue,
+  DeliveryStore,
+  ProviderClient,
+  RateLimiter,
+} from './ports.js';
 import { DELIVERY_CONFIG, type DeliveryConfig } from '../delivery.config.js';
 
 /**
@@ -28,10 +34,11 @@ export class DeliveryRuntime implements OnApplicationBootstrap, OnModuleDestroy 
     queue: DeliveryQueue,
     consumer: DeliveryConsumer,
     provider: ProviderClient,
+    limiter: RateLimiter,
     @Inject(DELIVERY_CONFIG) private readonly config: DeliveryConfig,
   ) {
     this.feeder = new DeliveryFeeder(store, queue, config);
-    this.worker = new DeliveryWorker(store, consumer, provider, queue);
+    this.worker = new DeliveryWorker(store, consumer, provider, queue, limiter);
   }
 
   onApplicationBootstrap(): void {

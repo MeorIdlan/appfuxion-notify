@@ -129,3 +129,22 @@ export abstract class DeliveryConsumer {
 export abstract class ProviderClient {
   abstract send(request: ProviderRequest): Promise<ProviderResult>;
 }
+
+/** A refusal by the shared rate limiter; nothing was sent and nothing was claimed. */
+export class RateLimiterError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RateLimiterError';
+  }
+}
+
+/**
+ * The provider quota as the workers see it (FR-16): one bucket per channel, shared by every
+ * worker process, so the platform stays behind the provider's 100 requests/min no matter how
+ * many replicas are running.
+ */
+export abstract class RateLimiter {
+  /** Resolves when this worker may make one call on the channel; throws if it may not. */
+  abstract acquire(channel: Channel): Promise<void>;
+  abstract close(): Promise<void>;
+}

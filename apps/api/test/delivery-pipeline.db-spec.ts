@@ -18,6 +18,7 @@ import { HttpProviderClient } from '../src/delivery/infrastructure/http-provider
 import { PrismaDeliveryStore } from '../src/delivery/infrastructure/prisma-delivery.store.js';
 import { RabbitDeliveryConsumer } from '../src/delivery/infrastructure/rabbit/rabbit-delivery.consumer.js';
 import { RabbitDeliveryQueue } from '../src/delivery/infrastructure/rabbit/rabbit-delivery.queue.js';
+import { RedisRateLimiter } from '../src/delivery/infrastructure/redis/redis-rate-limiter.js';
 import {
   DELIVERY_DEAD_LETTER_QUEUE,
   assertDeliveryTopology,
@@ -41,6 +42,7 @@ let queue: RabbitDeliveryQueue;
 let consumer: RabbitDeliveryConsumer;
 let worker: DeliveryWorker;
 let feeder: DeliveryFeeder;
+let limiter: RedisRateLimiter;
 let consuming: Promise<void>;
 let broker: ChannelModel;
 let brokerChannel: Channel;
@@ -56,7 +58,10 @@ function deliveryConfigFor(providerBaseUrl: string): DeliveryConfig {
     leaseMs: 60_000,
     processingTimeoutMs: 300_000,
     prefetch: 4,
-    redisUrl: 'redis://unused',
+    redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
+    rateLimitPerMinute: 100,
+    rateLimitWindowMs: 60_000,
+    rateLimitMaxWaitMs: 30_000,
   };
 }
 
@@ -163,7 +168,8 @@ beforeAll(async () => {
   queue = new RabbitDeliveryQueue(config);
   consumer = new RabbitDeliveryConsumer(config);
   feeder = new DeliveryFeeder(store, queue, config);
-  worker = new DeliveryWorker(store, consumer, new HttpProviderClient(config), queue);
+  limiter = new RedisRateLimiter(config);
+  worker = new DeliveryWorker(store, consumer, new HttpProviderClient(config), queue, limiter);
 
   broker = await amqp.connect(config.rabbitUrl);
   brokerChannel = await broker.createChannel();
@@ -181,6 +187,7 @@ afterAll(async () => {
   await consumer.close();
   await consuming;
   await queue.close();
+  await limiter.close();
   await brokerChannel.close();
   await broker.close();
   await truncate();

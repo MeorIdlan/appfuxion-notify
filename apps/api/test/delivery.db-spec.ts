@@ -22,6 +22,9 @@ const config: DeliveryConfig = {
   processingTimeoutMs: 300_000,
   prefetch: 1,
   redisUrl: 'redis://unused',
+  rateLimitPerMinute: 100,
+  rateLimitWindowMs: 60_000,
+  rateLimitMaxWaitMs: 30_000,
 };
 
 const store = new PrismaDeliveryStore(prisma, config);

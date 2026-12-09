@@ -11,6 +11,7 @@ import type {
   ProviderRequest,
   ProviderResult,
   QueuedDelivery,
+  RateLimiter,
 } from './ports.js';
 import { renderTemplate } from './render-template.js';
 
@@ -27,6 +28,7 @@ export class DeliveryWorker {
     private readonly consumer: DeliveryConsumer,
     private readonly provider: ProviderClient,
     private readonly queue: DeliveryQueue,
+    private readonly limiter: RateLimiter,
   ) {}
 
   start(): void {
@@ -39,6 +41,11 @@ export class DeliveryWorker {
 
   /** Handles one queued job. Throwing means "do not ack": the broker redelivers it. */
   async handle(job: QueuedDelivery): Promise<void> {
+    // Take a token before touching the row: a limiter that cannot grant one (Redis down, or
+    // a wait longer than the budget) must leave the job PENDING for a redelivery, not claim
+    // it and then have nothing to do with it.
+    await this.limiter.acquire(job.channel);
+
     const claimed = await this.store.claim(job);
 
     if (claimed === null) {
