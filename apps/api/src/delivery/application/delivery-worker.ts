@@ -92,6 +92,9 @@ export class DeliveryWorker {
     const decision = await this.rules.evaluate(this.ruleContextFor(claimed));
 
     if (decision.action !== 'ALLOW') {
+      // A rule decision ends the attempt without calling the provider, so a probe that was
+      // granted for this channel must be released here or the circuit would stay open.
+      this.breaker.releaseProbe(claimed.channel);
       await this.recordRuleDecision(claimed, decision);
       return;
     }
@@ -189,6 +192,10 @@ export class DeliveryWorker {
    * deferral costs nothing and the feeder brings the job back when it is due.
    */
   private async deferWhileLimited(job: QueuedDelivery, error: RateLimiterError): Promise<void> {
+    // The token was never taken, so the provider was never called: a probe granted for this
+    // channel must be released or the circuit stays open even though nothing was tried.
+    this.breaker.releaseProbe(job.channel);
+
     const claimed = await this.store.claim(job);
 
     if (claimed === null) {
