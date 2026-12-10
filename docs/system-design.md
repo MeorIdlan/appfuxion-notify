@@ -10,7 +10,7 @@ kept away from another.
 | --- | --- |
 | Requirement | FR-34 — architecture diagram plus a written explanation covering scaling, reliability, data strategy, observability and security |
 | Diagram | [`diagrams/system-architecture.svg`](diagrams/system-architecture.svg) (PNG beside it), legend in [`diagrams/README.md`](diagrams/README.md) |
-| Status in this repo | Built: the monorepo, the schema, the campaign API, the delivery engine, the rule engine, the dashboard, the compose stack and CI. This document is the blueprint the build follows; where an implementation had to differ, it was revised rather than left to drift. |
+| Status in this repo | Built: the monorepo, the schema, the campaign API, the delivery engine, the rule engine, the dashboard, the compose stack and CI. This document describes the target production design. Parts of it, including the API gateway, OIDC, row-level security and request limits, are not built; see `ENGINEERING_NOTES.md` §4 and §5. |
 
 ---
 
