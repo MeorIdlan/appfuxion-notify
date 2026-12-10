@@ -84,6 +84,7 @@ async function seedCampaignJob(tenantId: string, campaignId: string): Promise<st
       channel: 'EMAIL',
       template: 'Hello {{recipientId}}',
       status: 'RUNNING',
+      ingestedAt: new Date(),
     },
   });
   const recipient = await prisma.recipient.create({

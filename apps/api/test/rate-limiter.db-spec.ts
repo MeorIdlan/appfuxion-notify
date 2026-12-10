@@ -75,18 +75,19 @@ describe('RedisRateLimiter', () => {
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(200);
   });
 
-  it('caps the bucket at the burst allowance, not the full rate', async () => {
-    // Drain the bucket, then leave it idle long enough to refill past the burst allowance.
+  it('never grants more than the burst allowance in one burst', async () => {
+    // First token initializes the empty bucket and drains it, so the idle that follows actually
+    // refills the (already created) key up to its capacity.
     await limiter.acquire('EMAIL');
     await new Promise((resolve) => setTimeout(resolve, 400));
 
-    const state = await redis.hgetall('notify:rate:email');
-    const tokens = Number(state.tokens ?? '0');
-
-    // It refilled, but only up to the burst allowance (2), never the full rate (10) — which is
-    // what stops a minute idle from turning into a double-quota burst.
-    expect(tokens).toBeGreaterThan(0);
-    expect(tokens).toBeLessThanOrEqual(2);
+    const startedAt = Date.now();
+    // Up to the burst allowance (2) is granted immediately from the accumulated refill…
+    await limiter.acquire('EMAIL');
+    await limiter.acquire('EMAIL');
+    // …and a third has to wait for the next refill, so the bucket never holds a full rate's worth.
+    await limiter.acquire('EMAIL');
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(80);
   });
 
   it('shares the bucket between workers', async () => {
