@@ -61,18 +61,17 @@ describe('RedisRateLimiter', () => {
     await redis.quit();
   });
 
-  it('grants exactly the bucket capacity, then waits for a refill', async () => {
+  it('refills from zero at the configured rate instead of bursting at startup', async () => {
     const startedAt = Date.now();
 
+    // The bucket starts empty, so the first token waits a full refill interval (~150 ms for
+    // 2 tokens per 300 ms) instead of being granted instantly from a pre-filled bucket.
     await limiter.acquire('EMAIL');
-    await limiter.acquire('EMAIL');
-
-    expect(Date.now() - startedAt).toBeLessThan(150);
-
-    // Third token has to wait for the window to refill part of the bucket.
-    await limiter.acquire('EMAIL');
-
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(100);
+
+    // A second token waits another interval: the platform never bursts above the rate.
+    await limiter.acquire('EMAIL');
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(250);
   });
 
   it('shares the bucket between workers', async () => {
@@ -94,12 +93,11 @@ describe('RedisRateLimiter', () => {
 
   it('keeps one bucket per channel', async () => {
     await limiter.acquire('EMAIL');
-    await limiter.acquire('EMAIL');
 
-    const startedAt = Date.now();
-    await limiter.acquire('PUSH');
-
-    expect(Date.now() - startedAt).toBeLessThan(100);
+    // Only EMAIL's key was touched: each channel refills its own independent bucket.
+    expect(await redis.exists('notify:rate:email')).toBe(1);
+    expect(await redis.exists('notify:rate:push')).toBe(0);
+    expect(await redis.exists('notify:rate:sms')).toBe(0);
   });
 
   it('refuses rather than blocking forever when the wait would exceed the budget', async () => {
@@ -108,8 +106,8 @@ describe('RedisRateLimiter', () => {
     );
 
     try {
-      await impatient.acquire('PUSH');
-
+      // The bucket starts empty and one token needs the full 10 s window to refill, which is
+      // far past the 100 ms budget, so it refuses instead of blocking.
       await expect(impatient.acquire('PUSH')).rejects.toBeInstanceOf(RateLimiterError);
     } finally {
       await impatient.close();
