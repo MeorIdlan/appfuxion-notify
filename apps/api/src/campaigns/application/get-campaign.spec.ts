@@ -97,8 +97,9 @@ describe('GetCampaign', () => {
     const estimate = running?.metrics.estimatedFinishAt;
     const minutes = (estimate!.getTime() - Date.now()) / 60_000;
 
-    expect(minutes).toBeGreaterThan(200_000 / 100 - 1);
-    expect(minutes).toBeLessThanOrEqual(200_000 / 100 + 1);
+    // 95/min sustained (rate 100 minus a burst of 5) drains 200,000 in ~2,105 minutes.
+    expect(minutes).toBeGreaterThan(200_000 / 95 - 1);
+    expect(minutes).toBeLessThanOrEqual(200_000 / 95 + 1);
   });
 
   it('returns null for a campaign the tenant cannot see', async () => {

@@ -53,8 +53,15 @@ export interface DeliveryConfig {
   queueBacklogSafety: number;
   /** Redis: shared token buckets and dedup keys (FR-16). */
   redisUrl: string;
-  /** Tokens per channel per window; the provider's quota is the default. */
+  /** The provider's per-minute quota per channel: the ceiling the platform must stay under. */
   rateLimitPerMinute: number;
+  /**
+   * The bucket's burst allowance (its capacity). The sustained refill rate is
+   * `rateLimitPerMinute − rateLimitBurst`, so a full bucket plus one minute of refill never
+   * exceeds the provider's fixed window — a bucket whose capacity equals the rate would allow
+   * nearly twice the quota in its first minute (or after a minute idle).
+   */
+  rateLimitBurst: number;
   /** The window the bucket refills over. */
   rateLimitWindowMs: number;
   /**
@@ -94,6 +101,7 @@ const DEFAULTS = {
   queueBacklogSafety: 0.8,
   redisUrl: 'redis://localhost:6379',
   rateLimitPerMinute: 100,
+  rateLimitBurst: 5,
   rateLimitWindowMs: 60_000,
   accountsPerChannel: 1,
   rateLimitMaxWaitMs: 30_000,
@@ -134,6 +142,21 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
     );
   }
 
+  const rateLimitPerMinute = readInteger(
+    env.DELIVERY_RATE_LIMIT_PER_MINUTE,
+    DEFAULTS.rateLimitPerMinute,
+  );
+  const rateLimitBurst = readInteger(env.DELIVERY_RATE_LIMIT_BURST, DEFAULTS.rateLimitBurst);
+
+  // The bucket's capacity plus one minute of refill must stay under the provider's fixed window,
+  // or the platform bursts past the quota and the excess comes back as 429s.
+  if (rateLimitBurst >= rateLimitPerMinute) {
+    throw new Error(
+      `DELIVERY_RATE_LIMIT_BURST (${String(rateLimitBurst)}) must be less than ` +
+        `DELIVERY_RATE_LIMIT_PER_MINUTE (${String(rateLimitPerMinute)})`,
+    );
+  }
+
   return {
     enabled: readBoolean(env.DELIVERY_WORKER_ENABLED, DEFAULTS.enabled),
     rabbitUrl: env.RABBITMQ_URL?.trim() || DEFAULTS.rabbitUrl,
@@ -155,10 +178,8 @@ export function deliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryCo
     maxBacklogMinutes: readInteger(env.DELIVERY_MAX_BACKLOG_MINUTES, DEFAULTS.maxBacklogMinutes),
     queueBacklogSafety,
     redisUrl: env.REDIS_URL?.trim() || DEFAULTS.redisUrl,
-    rateLimitPerMinute: readInteger(
-      env.DELIVERY_RATE_LIMIT_PER_MINUTE,
-      DEFAULTS.rateLimitPerMinute,
-    ),
+    rateLimitPerMinute,
+    rateLimitBurst,
     rateLimitWindowMs: readInteger(env.DELIVERY_RATE_LIMIT_WINDOW_MS, DEFAULTS.rateLimitWindowMs),
     accountsPerChannel: readInteger(env.DELIVERY_ACCOUNTS_PER_CHANNEL, DEFAULTS.accountsPerChannel),
     rateLimitMaxWaitMs: readInteger(

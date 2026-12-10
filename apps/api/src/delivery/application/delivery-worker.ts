@@ -55,6 +55,17 @@ export class DeliveryWorker {
       return;
     }
 
+    // A probe granted by `allow` must be released on every exit below — including a rule-engine
+    // or store failure that throws — or the circuit stays open until the process restarts.
+    try {
+      await this.deliver(job);
+    } finally {
+      this.breaker.releaseProbe(job.channel);
+    }
+  }
+
+  /** Claims, rules, sends and persists one job; the caller owns the breaker's probe. */
+  private async deliver(job: QueuedDelivery): Promise<void> {
     // Take a token before touching the row: a limiter that cannot grant one (Redis down, or a
     // wait longer than the budget) must leave the job PENDING for a redelivery, not claim it and
     // then have nothing to do with it.
@@ -72,7 +83,6 @@ export class DeliveryWorker {
     const claimed = await this.store.claim(job);
 
     if (claimed === null) {
-      this.breaker.releaseProbe(job.channel);
       // Another worker owns it, or it was already delivered: nothing to do, ack it.
       logEvent(this.logger, 'delivery.claim.skipped', {
         tenantId: job.tenantId,
@@ -92,9 +102,6 @@ export class DeliveryWorker {
     const decision = await this.rules.evaluate(this.ruleContextFor(claimed));
 
     if (decision.action !== 'ALLOW') {
-      // A rule decision ends the attempt without calling the provider, so a probe that was
-      // granted for this channel must be released here or the circuit would stay open.
-      this.breaker.releaseProbe(claimed.channel);
       await this.recordRuleDecision(claimed, decision);
       return;
     }
@@ -192,10 +199,6 @@ export class DeliveryWorker {
    * deferral costs nothing and the feeder brings the job back when it is due.
    */
   private async deferWhileLimited(job: QueuedDelivery, error: RateLimiterError): Promise<void> {
-    // The token was never taken, so the provider was never called: a probe granted for this
-    // channel must be released or the circuit stays open even though nothing was tried.
-    this.breaker.releaseProbe(job.channel);
-
     const claimed = await this.store.claim(job);
 
     if (claimed === null) {

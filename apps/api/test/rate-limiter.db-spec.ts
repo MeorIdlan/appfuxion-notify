@@ -27,8 +27,9 @@ function config(overrides: Partial<DeliveryConfig> = {}): DeliveryConfig {
     queueBacklogSafety: 0.8,
     maxBacklogMinutes: 20_160,
     redisUrl,
-    rateLimitPerMinute: 2,
-    rateLimitWindowMs: 300,
+    rateLimitPerMinute: 10,
+    rateLimitBurst: 2,
+    rateLimitWindowMs: 1_000,
     accountsPerChannel: 1,
     rateLimitMaxWaitMs: 3_000,
     breakerThreshold: 5,
@@ -61,17 +62,32 @@ describe('RedisRateLimiter', () => {
     await redis.quit();
   });
 
-  it('refills from zero at the configured rate instead of bursting at startup', async () => {
+  it('refills from zero at the reduced rate instead of bursting at startup', async () => {
     const startedAt = Date.now();
 
-    // The bucket starts empty, so the first token waits a full refill interval (~150 ms for
-    // 2 tokens per 300 ms) instead of being granted instantly from a pre-filled bucket.
+    // The bucket starts empty and refills at (rate − burst) = 8 per second, so the first token
+    // waits a full refill interval (~125 ms) rather than being granted from a pre-filled bucket.
     await limiter.acquire('EMAIL');
-    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(100);
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(80);
 
     // A second token waits another interval: the platform never bursts above the rate.
     await limiter.acquire('EMAIL');
-    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(250);
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(200);
+  });
+
+  it('never grants more than the burst allowance in one burst', async () => {
+    // First token initializes the empty bucket and drains it, so the idle that follows actually
+    // refills the (already created) key up to its capacity.
+    await limiter.acquire('EMAIL');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    const startedAt = Date.now();
+    // Up to the burst allowance (2) is granted immediately from the accumulated refill…
+    await limiter.acquire('EMAIL');
+    await limiter.acquire('EMAIL');
+    // …and a third has to wait for the next refill, so the bucket never holds a full rate's worth.
+    await limiter.acquire('EMAIL');
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(80);
   });
 
   it('shares the bucket between workers', async () => {
@@ -102,12 +118,12 @@ describe('RedisRateLimiter', () => {
 
   it('refuses rather than blocking forever when the wait would exceed the budget', async () => {
     const impatient = new RedisRateLimiter(
-      config({ rateLimitPerMinute: 1, rateLimitWindowMs: 10_000, rateLimitMaxWaitMs: 100 }),
+      config({ rateLimitPerMinute: 10, rateLimitWindowMs: 10_000, rateLimitMaxWaitMs: 100 }),
     );
 
     try {
-      // The bucket starts empty and one token needs the full 10 s window to refill, which is
-      // far past the 100 ms budget, so it refuses instead of blocking.
+      // The bucket starts empty and one token needs over a second to refill, which is far past
+      // the 100 ms budget, so it refuses instead of blocking.
       await expect(impatient.acquire('PUSH')).rejects.toBeInstanceOf(RateLimiterError);
     } finally {
       await impatient.close();

@@ -16,8 +16,8 @@ Rules:
 
 - A context has `domain/`, `application/`, `infrastructure/` and (for campaigns) `api/`. Domain files
   import neither Nest nor Prisma.
-- `campaigns → shared` and `delivery → shared`. The contexts never import each other; they talk in
-  domain events.
+- `campaigns → shared` and `delivery → shared`. The contexts talk in domain events; the one
+  deliberate exception is the campaign context reading the delivery context's rate-limit configuration.
 - `packages/shared` is different: it is the vocabulary the web app and the API agree on (channels,
   status labels, transition tables) and ships to the browser, so it holds no domain behaviour that
   needs Node.

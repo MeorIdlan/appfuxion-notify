@@ -162,7 +162,7 @@ export class CreateCampaign {
    */
   private async assertBacklogRoom(tenantId: TenantId): Promise<void> {
     const perMinute = effectiveCapacityPerMinute(
-      this.config.rateLimitPerMinute,
+      this.config.rateLimitPerMinute - this.config.rateLimitBurst,
       this.config.accountsPerChannel,
     );
     const maxInFlight = Math.floor(perMinute * this.config.maxBacklogMinutes);

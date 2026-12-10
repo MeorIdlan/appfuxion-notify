@@ -72,6 +72,10 @@ model Campaign {
   /// A transactional send (password reset, receipt) ignores quiet hours (FR-26).
   transactional   Boolean        @default(false)
   status          CampaignStatus @default(SCHEDULED)
+  /// Set when the upload finishes (all rows validated, credits reserved). Jobs are only leased
+  /// once their campaign has this, so a scheduled or immediate campaign cannot start sending
+  /// while its upload is still streaming.
+  ingestedAt      DateTime?      @db.Timestamptz(3)
   totalRecipients Int            @default(0)
   sentCount       Int            @default(0)
   failedCount     Int            @default(0)

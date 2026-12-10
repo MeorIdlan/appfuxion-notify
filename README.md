@@ -67,7 +67,7 @@ apps/api/src/campaigns   Campaign Management: the Campaign aggregate, ingest, li
 apps/api/src/delivery    Notification Delivery: the Notification aggregate, transitions, retry policy
 ```
 
-Contexts never import each other; they communicate through domain events written to
+Contexts communicate through domain events written to
 `outbox_events` in the same transaction as the state change. [`docs/domain-model.md`](docs/domain-model.md)
 has the aggregates, value objects, event catalogue and the outbox mechanics.
 

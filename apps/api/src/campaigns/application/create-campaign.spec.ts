@@ -372,7 +372,7 @@ describe('CreateCampaign', () => {
 
   it('refuses an upload when the tenant backlog is beyond what the platform will drain', async () => {
     const repository = new FakeRepository();
-    // 100/min x 1 account x 10 minutes of tolerance = 1,000 in flight is the bound.
+    // 95/min sustained (rate 100 minus a burst of 5) x 1 account x 10 minutes = 950 in flight.
     const config = deliveryConfig({ DELIVERY_MAX_BACKLOG_MINUTES: '10' });
     repository.inFlight = 1_500;
 
@@ -387,7 +387,7 @@ describe('CreateCampaign', () => {
   it('refuses nothing while the tenant backlog still fits the bound', async () => {
     const repository = new FakeRepository();
     const config = deliveryConfig({ DELIVERY_MAX_BACKLOG_MINUTES: '10' });
-    repository.inFlight = 1_000;
+    repository.inFlight = 900;
 
     const snapshot = await useCase(repository, [], [], new FakeQuota(), config).execute(
       command(['r1,p1@example.com,']),

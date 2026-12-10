@@ -922,12 +922,12 @@ describe('CampaignRepository.requeueFailures', () => {
     expect(after.map((job) => job.idempotencyKey)).toEqual(before.map((job) => job.idempotencyKey));
     expect(after[1]?.scheduledAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
 
-    // The old attempt rows are cleared so the fresh retry starts at attempt 1 without colliding
-    // on the unique (jobId, attempt) constraint.
+    // The attempt history is kept for audit and the error breakdown: the fresh retry resets only
+    // the budget, and the worker numbers the next attempt after the old maximum.
     const attempts = await prisma.deliveryAttempt.count({
       where: { job: { campaignId: campaign.id } },
     });
-    expect(attempts).toBe(0);
+    expect(attempts).toBeGreaterThan(0);
   });
 
   it('reports nothing requeued and leaves the status alone when no job failed', async () => {

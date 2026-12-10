@@ -33,6 +33,7 @@ function config(overrides: Partial<DeliveryConfig> = {}): DeliveryConfig {
     maxBacklogMinutes: 20_160,
     redisUrl: 'redis://unused',
     rateLimitPerMinute: 100,
+    rateLimitBurst: 5,
     rateLimitWindowMs: 60_000,
     accountsPerChannel: 1,
     rateLimitMaxWaitMs: 30_000,
@@ -83,6 +84,7 @@ async function seedCampaignJob(tenantId: string, campaignId: string): Promise<st
       channel: 'EMAIL',
       template: 'Hello {{recipientId}}',
       status: 'RUNNING',
+      ingestedAt: new Date(),
     },
   });
   const recipient = await prisma.recipient.create({
