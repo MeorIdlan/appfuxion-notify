@@ -189,7 +189,7 @@ and waits on a 50-200 ms provider call; the quota allows fewer than two calls a 
 | Number | Source |
 | --- | --- |
 | 100/min quota | `PROVIDER_RATE_LIMIT_PER_MINUTE`, the simulated provider's contract (FR-11) |
-| bucket rate | `DELIVERY_RATE_LIMIT_PER_MINUTE` (100), shared across workers via Redis |
+| bucket rate | refills at `DELIVERY_RATE_LIMIT_PER_MINUTE − DELIVERY_RATE_LIMIT_BURST` (95/min), capacity `DELIVERY_RATE_LIMIT_BURST` (5), shared across workers via Redis |
 | accounts | `DELIVERY_ACCOUNTS_PER_CHANNEL` (1), used by the estimate and the backlog bound |
 | feed batch | `DELIVERY_FEED_BATCH` (200) |
 | feed partition | `DELIVERY_FEED_INSTANCES` / `DELIVERY_FEED_INSTANCE`, over 16 fixed shards (`SHARD_COUNT`) |

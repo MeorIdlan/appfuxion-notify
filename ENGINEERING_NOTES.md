@@ -217,6 +217,10 @@ Stated here so they are discovered here, not in review:
     to the simulated vendor and carries no authentication, because a real provider contract would
     authenticate at that seam with its own keys. In this build it is reachable wherever the API is;
     it is not a tenant API and is documented here rather than silently treated as one.
+14. **Upload progress covers parsing, not the network upload.** FR-2 asks for upload progress; the
+    dashboard's bar tracks the browser's CSV read and validation, while the multipart transfer and
+    server ingest show only a "Creating…" state. Real upload progress needs an `XMLHttpRequest` upload
+    (fetch has no upload-progress events) and is the follow-up.
 
 ---
 
