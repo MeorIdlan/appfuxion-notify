@@ -20,15 +20,6 @@ import { appendEvents } from '../../shared/infrastructure/outbox-writer.js';
 import { CampaignQuotaExceeded } from '../application/campaign-quota-exceeded.js';
 
 /**
- * The `scheduledAt` a job is written with while its campaign is still being ingested. It is far
- * in the future so the feeder can never lease it, and `finish()` replaces it with the campaign's
- * real schedule once every row is validated and the credits are reserved. This is what keeps a
- * bad row or a credit failure late in the upload from deleting a campaign whose messages have
- * already gone out.
- */
-const INGEST_HOLD = new Date('9999-12-31T23:59:59.999Z');
-
-/**
  * Prisma adapter for the campaign store. Every statement is written with the campaign's
  * tenant, so a query cannot reach across tenants even if a caller passes the wrong id;
  * the database's unique constraints do the deduplication the parser cannot see.
@@ -71,7 +62,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
     decisions: readonly RuleDecision[] = [],
   ): Promise<BatchWriteResult> {
     const tenantId = campaign.tenantId.value;
-    const scheduledAt = campaign.scheduleTime ?? INGEST_HOLD;
+    const scheduledAt = campaign.scheduleTime ?? new Date();
     // The feed partition (FR-32). A campaign-affine shard is written with the job, not derived on
     // read: the lease filters on this column through an index, and a campaign cannot straddle
     // shards because every job of it is written here.
@@ -140,6 +131,10 @@ export class PrismaCampaignRepository extends CampaignRepository {
     const snapshot = campaign.toSnapshot();
 
     await this.prisma.$transaction(async (tx) => {
+      // The upload is accepted: stamp `ingestedAt` in the same commit that reserves the credits.
+      // The feeder only leases jobs whose campaign carries this, so nothing can send before the
+      // whole upload is validated and paid for — and this is a single-row update, not a rewrite
+      // of every job, so a two-million-recipient campaign does not blow the transaction timeout.
       await tx.campaign.update({
         where: { id: snapshot.id },
         data: {
@@ -147,6 +142,7 @@ export class PrismaCampaignRepository extends CampaignRepository {
           sentCount: snapshot.sentCount,
           failedCount: snapshot.failedCount,
           status: snapshot.status,
+          ingestedAt: new Date(),
         },
       });
 
@@ -176,14 +172,6 @@ export class PrismaCampaignRepository extends CampaignRepository {
           );
         }
       }
-
-      // The upload is accepted: release the jobs that were held during ingest so the feeder can
-      // lease them. A scheduled campaign's jobs already carry their schedule time, so this only
-      // touches the held (immediate) ones, in the same commit as the credit reservation.
-      await tx.notificationJob.updateMany({
-        where: { campaignId: snapshot.id, scheduledAt: INGEST_HOLD },
-        data: { scheduledAt: snapshot.scheduleTime ?? new Date() },
-      });
 
       await appendEvents(tx, campaign.pullEvents());
     });
@@ -329,12 +317,9 @@ export class PrismaCampaignRepository extends CampaignRepository {
       let requeued = 0;
 
       if (jobIds.length > 0) {
-        // A fresh retry restarts the attempt sequence at 1, so the old attempt rows must go
-        // first: `attempt` is unique per job, and writing attempt 1 again would collide with
-        // the first attempt of the original run and leave the job cycling on a constraint
-        // violation instead of settling.
-        await tx.deliveryAttempt.deleteMany({ where: { jobId: { in: jobIds } } });
-
+        // The attempt history is kept for audit and the error breakdown: a fresh retry resets
+        // only the retry budget, and the worker numbers the next attempt after the old maximum,
+        // so `attempt` stays unique without erasing what already happened.
         requeued = (
           await tx.notificationJob.updateMany({
             where: { id: { in: jobIds }, status: 'FAILED' },
@@ -350,10 +335,9 @@ export class PrismaCampaignRepository extends CampaignRepository {
         where: { id: campaign.id },
         data: {
           status: campaign.currentStatus,
-          // The requeued jobs are leaving the failed count, or the dashboard keeps counting them
-          // as failed after they are sent (or re-failed) on retry and the counters drift from
-          // the recipients actually stored.
-          failedCount: Math.max(0, row.failedCount - requeued),
+          // The requeued jobs are leaving the failed count; a relative decrement is atomic, so a
+          // job that fails concurrently cannot have its increment clobbered by a computed value.
+          failedCount: { decrement: requeued },
         },
       });
       await appendEvents(tx, campaign.pullEvents());

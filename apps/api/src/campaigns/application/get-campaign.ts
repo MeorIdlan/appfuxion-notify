@@ -70,7 +70,10 @@ function capacityFor(scheduleTime: Date | null, config: DeliveryConfig): FinishC
     scheduleTime !== null && scheduleTime.getTime() > now.getTime() ? scheduleTime : now;
 
   return {
-    perMinute: effectiveCapacityPerMinute(config.rateLimitPerMinute, config.accountsPerChannel),
+    perMinute: effectiveCapacityPerMinute(
+      config.rateLimitPerMinute - config.rateLimitBurst,
+      config.accountsPerChannel,
+    ),
     startsAt,
   };
 }

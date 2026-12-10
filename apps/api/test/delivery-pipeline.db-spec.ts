@@ -70,6 +70,7 @@ function deliveryConfigFor(providerBaseUrl: string): DeliveryConfig {
     maxBacklogMinutes: 20_160,
     redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
     rateLimitPerMinute: 100,
+    rateLimitBurst: 5,
     rateLimitWindowMs: 60_000,
     accountsPerChannel: 1,
     rateLimitMaxWaitMs: 30_000,
@@ -95,6 +96,7 @@ async function seedCampaign(recipients: number): Promise<{
       template: 'Hello {{recipientId}}',
       status: 'SCHEDULED',
       totalRecipients: recipients,
+      ingestedAt: new Date(),
     },
   });
 

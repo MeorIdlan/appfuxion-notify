@@ -103,8 +103,13 @@ export class RedisRateLimiter extends RateLimiter implements OnModuleDestroy {
 
   /** 0 when a token was taken, otherwise the milliseconds until one is available. */
   private async take(channel: Channel): Promise<number> {
-    const capacity = this.config.rateLimitPerMinute;
-    const refillPerMs = capacity / this.config.rateLimitWindowMs;
+    // Capacity is the burst allowance, not the full rate: a bucket that can hold a whole minute's
+    // quota would deliver `capacity + refill` in its first minute (or after a minute idle), nearly
+    // twice the provider's fixed window. Holding `rateLimitBurst` and refilling at the remainder
+    // keeps a burst plus a minute of refill at or under the quota.
+    const capacity = this.config.rateLimitBurst;
+    const refillPerMs =
+      (this.config.rateLimitPerMinute - this.config.rateLimitBurst) / this.config.rateLimitWindowMs;
     const ttlMs = Math.max(this.config.rateLimitWindowMs * 2, 60_000);
 
     try {

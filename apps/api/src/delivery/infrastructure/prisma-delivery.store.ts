@@ -74,6 +74,10 @@ export class PrismaDeliveryStore extends DeliveryStore {
         WHERE status IN ('PENDING', 'DELAYED')
           AND "scheduledAt" <= ${now}
           AND ("enqueuedAt" IS NULL OR "enqueuedAt" < ${staleBefore})
+          AND EXISTS (
+            SELECT 1 FROM campaigns AS c
+            WHERE c.id = notification_jobs."campaignId" AND c."ingestedAt" IS NOT NULL
+          )
           ${this.shardFilter}
           ${channelFilter}
         ORDER BY "scheduledAt", id
@@ -156,6 +160,15 @@ export class PrismaDeliveryStore extends DeliveryStore {
         },
       });
 
+      // The attempt number is the job's lifetime sequence, not its retry count: a manual retry
+      // resets `retryCount` to 0 while the old attempt rows stay, so numbering after the old
+      // maximum keeps `attempt` unique without erasing the audit trail.
+      const lastAttempt = await tx.deliveryAttempt.aggregate({
+        where: { jobId: job.id },
+        _max: { attempt: true },
+      });
+      const attempt = (lastAttempt._max.attempt ?? 0) + 1;
+
       return {
         notification: Notification.rehydrate(
           {
@@ -175,7 +188,7 @@ export class PrismaDeliveryStore extends DeliveryStore {
         tenantId: job.tenantId,
         campaignId: job.campaignId,
         channel: job.channel,
-        attempt: job.retryCount + 1,
+        attempt,
         recipient: {
           recipientId: job.recipient.recipientId,
           email: job.recipient.email,
