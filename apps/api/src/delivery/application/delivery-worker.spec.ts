@@ -193,12 +193,13 @@ function ruleReturning(outcome: RuleOutcome | null, name = 'stub'): Rule<Notific
   return { name, evaluate: () => outcome };
 }
 
-function build(rules: Rule<NotificationRuleContext>[] = []) {
+function build(rules: Rule<NotificationRuleContext>[] = [], breaker?: ChannelCircuitBreaker) {
   const store = new FakeStore();
   const provider = new FakeProvider();
   const queue = new FakeQueue();
   const limiter = new FakeLimiter();
-  const breaker = new ChannelCircuitBreaker({ failureThreshold: 3, openMs: 30_000 });
+  const activeBreaker =
+    breaker ?? new ChannelCircuitBreaker({ failureThreshold: 3, openMs: 30_000 });
 
   return {
     worker: new DeliveryWorker(
@@ -207,14 +208,14 @@ function build(rules: Rule<NotificationRuleContext>[] = []) {
       provider,
       queue,
       limiter,
-      breaker,
+      activeBreaker,
       new RuleEngine(rules),
     ),
     store,
     provider,
     queue,
     limiter,
-    breaker,
+    breaker: activeBreaker,
   };
 }
 
@@ -456,6 +457,46 @@ describe('DeliveryWorker', () => {
     expect(store.decided).toHaveLength(1);
     expect(store.claimed?.notification.currentStatus).toBe('DELAYED');
     expect(store.claimed?.notification.currentScheduledAt).toEqual(until);
+  });
+
+  it('releases a probe when the quota turns the call away, so the circuit can re-probe', async () => {
+    const clock = { now: 0 };
+    const breaker = new ChannelCircuitBreaker(
+      { failureThreshold: 3, openMs: 30_000 },
+      () => clock.now,
+    );
+    const { worker, limiter } = build([], breaker);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      breaker.recordFailure('EMAIL', true);
+    }
+    clock.now = 30_000;
+
+    limiter.error = new RateLimiterError('no EMAIL token within 30000 ms', 45_000);
+    await worker.handle(queued);
+
+    expect(breaker.allow('EMAIL')).toBe(true); // the probe was released, not stuck in flight
+  });
+
+  it('releases a probe when a rule ends the attempt without calling the provider', async () => {
+    const clock = { now: 0 };
+    const breaker = new ChannelCircuitBreaker(
+      { failureThreshold: 3, openMs: 30_000 },
+      () => clock.now,
+    );
+    const { worker } = build(
+      [ruleReturning({ action: 'SKIP', reason: 'recipient opted out' }, 'suppression')],
+      breaker,
+    );
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      breaker.recordFailure('EMAIL', true);
+    }
+    clock.now = 30_000;
+
+    await worker.handle(queued);
+
+    expect(breaker.allow('EMAIL')).toBe(true); // the probe was released, not stuck in flight
   });
 
   it('leaves the message unacknowledged when a rule cannot decide', async () => {

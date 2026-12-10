@@ -28,7 +28,10 @@ local tokens = tonumber(state[1])
 local ts = tonumber(state[2])
 
 if tokens == nil then
-  tokens = capacity
+  -- Start empty, not full: the provider's limit is a fixed window, so a full bucket would
+  -- let the first minute deliver capacity + refill (nearly 2x the limit) and the excess
+  -- would come back as 429s. Filling from zero keeps the platform at the refill rate.
+  tokens = 0
   ts = now
 end
 

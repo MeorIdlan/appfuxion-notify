@@ -146,7 +146,9 @@ export class Campaign {
       return;
     }
 
-    if (this.status === 'FAILED') {
+    // A campaign that only partly failed has already reached COMPLETED; putting its failed jobs
+    // back means it has work again, so it reopens to RUNNING exactly like a fully failed one.
+    if (this.status === 'FAILED' || this.status === 'COMPLETED') {
       this.status = 'RUNNING';
     }
 

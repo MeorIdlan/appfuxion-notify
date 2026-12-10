@@ -55,9 +55,9 @@ concerns that apply to every band.
   outbox relay knows a message is safe before it marks the event published. The queue is **fed in
   waves**: the feeder publishes due jobs at the rate the provider quota allows, so the queue holds
   minutes of work rather than a campaign's worth of messages.
-- **Redis** holds what must be shared and cheap: the per-tenant and per-provider token buckets
-  (atomic Lua check-and-decrement) and the dedup keys with their TTL. It is not the queue — a queue is
-  a place where a message must survive, and that is RabbitMQ's job, not a cache's.
+- **Redis** holds what must be shared and cheap: the per-channel token buckets (one per provider
+  account, atomic Lua check-and-decrement) and the dedup keys with their TTL. It is not the queue — a
+  queue is a place where a message must survive, and that is RabbitMQ's job, not a cache's.
 
 ## Numbers on the figure
 

@@ -76,8 +76,10 @@ The API is one NestJS application with two bounded contexts — **Campaign Manag
 **Notification Delivery** — and a shared kernel, communicating only through domain events written to an
 outbox table in the same transaction as the state change. The seam that matters for scaling (the API
 writes rows; workers call providers) already gives independent scaling, so separate deployments were
-rejected as network hops without capacity. Contexts never import each other, which is what makes the
-boundary real and testable; the full aggregates, value objects and event catalogue are in
+rejected as network hops without capacity. Contexts talk through domain events and the shared kernel;
+the one deliberate exception is the campaign context reading the delivery context's rate-limit
+configuration (rate, accounts, backlog bound) for its backlog door and finish-time estimate — a config
+read, not a domain coupling. The full aggregates, value objects and event catalogue are in
 `docs/domain-model.md`.
 
 ### 1.5 The transactional outbox
@@ -122,11 +124,13 @@ The path of a two-million-recipient campaign is the demonstration (FR-31):
    work still queued and the capacity the platform may spend, and `POST /campaigns` refuses work it
    cannot drain with `429` + `Retry-After` (FR-33).
 
-Fairness at scale is a first-class feature. Every queue message and bucket key is namespaced by tenant;
-a campaign's jobs all share one **campaign-affine shard** (`md5(campaignId)` over 16 fixed shards), so
-a two-million blast occupies one sixteenth of the feed capacity and the other fifteen keep serving
-everyone else. A per-tenant bucket caps concurrent sends, and the global per-channel bucket respects
-the provider.
+Fairness at scale is **campaign-level, not tenant-level**. A campaign's jobs all share one
+**campaign-affine shard** (`md5(campaignId)` over 16 fixed shards), so when the feed is split across
+several feeder processes, one campaign occupies a disjoint slice of the feed and the other shards keep
+serving other campaigns. Two things this build does _not_ do, and says so plainly: the token bucket is
+**per channel** (the provider's quota, FR-16), not per tenant, and the default single feeder leases one
+global due-time order, so a two-million-recipient campaign can still sit at the head of the feed and
+delay other tenants. Per-tenant fairness is a known limitation (§4), not a shipped feature.
 
 Back-pressure is applied at four places, because a queue is a buffer and buffers hide trouble: the CSV
 stream pauses when the write path slows; the feeder's high-water mark (derived from its measured rate
@@ -203,6 +207,16 @@ Stated here so they are discovered here, not in review:
     the screen observes and says so; a server-side series endpoint is the follow-up. FR-5 as written
     is met — the detail view already shows throughput, error breakdown and retry-queue size — so this
     is a refinement of the chart's _history_, not a missing requirement.
+12. **No per-tenant fairness.** Fairness is campaign-level (the shard), and the rate bucket is
+    per-channel. With the default single feeder and one shared per-channel bucket, one tenant's
+    two-million-recipient campaign can hold the feed and the quota ahead of another tenant's
+    transactional message. Per-tenant weighted fair queuing is a scheduler plus a policy and is out
+    of scope (`docs/scaling.md` §7); the honest behaviour today is "a large campaign delays a small
+    tenant", which the backlog door bounds but does not prevent.
+13. **The provider endpoints are open.** `POST /provider/{channel}/send` is the worker's HTTP boundary
+    to the simulated vendor and carries no authentication, because a real provider contract would
+    authenticate at that seam with its own keys. In this build it is reachable wherever the API is;
+    it is not a tenant API and is documented here rather than silently treated as one.
 
 ---
 

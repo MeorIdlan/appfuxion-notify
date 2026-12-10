@@ -60,9 +60,13 @@ mostly find each other's locked rows. The job table gains a `shard` column:
 shard = md5(campaignId)[0..6] % 16
 ```
 
-- **Campaign-affine.** A campaign's jobs all live in one shard, so a 2M campaign occupies one
-  sixteenth of the feed capacity and the other fifteen keep serving every other tenant. Fairness at
-  2M is about not letting one campaign's backlog sit in front of everyone else's work.
+- **Campaign-affine.** A campaign's jobs all live in one shard, so when the feed is split across
+  several feeder processes, a 2M campaign occupies a disjoint slice of the feed and the other shards
+  keep serving other campaigns. Fairness at 2M is about not letting one campaign's backlog sit in
+  front of everyone else's work. This fairness is **deployment-dependent**: with the default single
+  feeder (`DELIVERY_FEED_INSTANCES=1`) one process leases one global due-time order, so a single
+  large campaign can still delay everyone else. Per-tenant fairness is explicitly not implemented
+  (§7).
 - **Fixed at 16.** The shard count is a code constant, not an environment variable: it is baked into
   the index and into every stored row. Changing it is a migration and a backfill, deliberately.
 - **Selection by deployment.** A process takes the shards where `shard % DELIVERY_FEED_INSTANCES =

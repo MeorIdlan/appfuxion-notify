@@ -54,11 +54,21 @@ export class ChannelCircuitBreaker {
   }
 
   recordFailure(channel: string, retryable = true): void {
+    const state = this.stateFor(channel);
+
     if (!retryable) {
+      // A non-retryable refusal is the provider answering normally (a 422, not an outage). If
+      // this was the probe, that answer proves the provider is healthy, so close the circuit.
+      // Either way the probe is no longer in flight, or the circuit would stay open until the
+      // process restarts.
+      if (state.probeInFlight && state.openedAt !== null) {
+        state.failures = 0;
+        state.openedAt = null;
+      }
+      state.probeInFlight = false;
       return;
     }
 
-    const state = this.stateFor(channel);
     state.failures += 1;
     state.probeInFlight = false;
 

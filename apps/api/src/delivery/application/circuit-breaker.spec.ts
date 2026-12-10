@@ -103,6 +103,21 @@ describe('ChannelCircuitBreaker', () => {
     expect(breaker.allow('EMAIL')).toBe(true);
   });
 
+  it('closes the circuit when a probe is answered with a non-retryable refusal', () => {
+    const { breaker, clock } = build();
+
+    breaker.recordFailure('EMAIL', true);
+    breaker.recordFailure('EMAIL', true);
+    clock.now = 1_000;
+
+    expect(breaker.allow('EMAIL')).toBe(true); // the probe is granted
+
+    breaker.recordFailure('EMAIL', false); // a 422: the provider answered normally
+
+    expect(breaker.isOpen('EMAIL')).toBe(false);
+    expect(breaker.allow('EMAIL')).toBe(true); // fully closed again, calls flow freely
+  });
+
   it('reports the open window it was configured with', () => {
     const { breaker } = build(5, 45_000);
 
