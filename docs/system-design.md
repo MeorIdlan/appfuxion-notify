@@ -36,7 +36,7 @@ Everything below follows from those three, plus one uncomfortable fact about the
 | Provider latency | 50–200 ms | Workers are I/O bound; concurrency matters far more than CPU. |
 | Target throughput | 10M notifications/day | 116 a second on average, roughly 1,200 a second at a ten-times burst. |
 | Largest campaign | 2M recipients | Ingest must stream; nothing may hold two million rows in a request. |
-| Isolation | Strict, per tenant | Tenant is a column, a queue key and a rate-limit key — not just an auth claim. |
+| Isolation | Strict, per tenant | Tenant is a column on every row — not just an auth claim. The delivery bucket and queue are keyed per channel. |
 
 One provider account at 100 a minute delivers **144,000 a day per channel**. Ten million a day needs
 roughly **70 accounts' worth of quota per channel**, or commercial quotas that size. That number is the
@@ -256,8 +256,9 @@ single commit, and it is documented rather than hidden behind the phrase "exactl
 Providers fail 15–25% of the time by design, so "down" is the same machinery at a higher rate.
 
 1. **Providers fail 15–25% of the time by design**, so "down" is the same machinery at a higher rate.
-2. Failures are counted per provider and channel over a rolling window, **in each worker process** (the
-   way Resilience4j works). With N replicas the provider sees at most N × threshold attempts before
+2. Failures are counted per provider and channel as **consecutive retryable failures** (a success
+   resets the count), **in each worker process** (the way Resilience4j works). With N replicas the
+   provider sees at most N × threshold attempts before
    every breaker is open; a shared breaker would need Redis and buys little, because a process that has
    stopped calling is already doing its part.
 3. Past the threshold the **circuit opens** for 30 seconds: no calls leave, which stops us hammering a
