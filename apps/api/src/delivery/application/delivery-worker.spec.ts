@@ -511,4 +511,26 @@ describe('DeliveryWorker', () => {
     expect(store.sent).toEqual([]);
     expect(store.decided).toEqual([]);
   });
+
+  it('releases a probe when a rule throws instead of deciding', async () => {
+    const clock = { now: 0 };
+    const breaker = new ChannelCircuitBreaker(
+      { failureThreshold: 3, openMs: 30_000 },
+      () => clock.now,
+    );
+    const broken: Rule<NotificationRuleContext> = {
+      name: 'broken',
+      evaluate: () => Promise.reject(new Error('rules store unavailable')),
+    };
+    const { worker } = build([broken], breaker);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      breaker.recordFailure('EMAIL', true);
+    }
+    clock.now = 30_000;
+
+    await expect(worker.handle(queued)).rejects.toThrow('rules store unavailable');
+
+    expect(breaker.allow('EMAIL')).toBe(true); // the probe was released even though the call threw
+  });
 });
